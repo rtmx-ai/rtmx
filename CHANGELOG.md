@@ -3,6 +3,26 @@
 All notable changes to RTMX are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.1.2] - 2026-11-30
+
+### Fixed
+
+- On macOS the verification daemon now installs to `/opt/rtmx/libexec/verify`
+  instead of `/usr/local/libexec/rtmx/verify`. `/usr/local` is Homebrew's prefix on
+  Intel Macs, and the installer created `/usr/local/libexec` owned by root, after
+  which `brew upgrade` refused to run ("directories not writable by your user") and
+  the post-install hook could not enable the broker. `rtmx broker upgrade` moves an
+  existing install: it starts the service from the new path, then removes the old
+  binary and the directories the installer created if they are empty.
+
+### Upgrade notes
+
+- Upgrading from 2.1.0 or 2.1.1 needs one manual step, because brew checks the
+  directory before it can run the new post-install hook:
+  `sudo chown "$USER" /usr/local/libexec && brew upgrade rtmx && sudo rtmx broker upgrade`.
+  After that `/usr/local/libexec` is removed (or left to Homebrew) and later upgrades
+  need no workaround.
+
 ## [2.1.1] - 2026-11-30
 
 ### Added

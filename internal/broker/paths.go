@@ -35,18 +35,25 @@ type PackagePaths struct {
 }
 
 // DefaultPackagePaths returns the production layout for the current OS.
-func DefaultPackagePaths() PackagePaths {
+func DefaultPackagePaths() PackagePaths { return packagePathsFor(osName) }
+
+// osName is runtime.GOOS; a variable only so the name is in one place.
+var osName = runtime.GOOS
+
+func packagePathsFor(goos string) PackagePaths {
 	p := PackagePaths{
 		KeyPath:         "/var/lib/rtmx/verify.key",
-		SocketPath:      DefaultBrokerSocket(),
+		SocketPath:      "/run/rtmx/verify.sock",
 		VerifierAccount: "rtmx-verify",
 		RunnerAccount:   "rtmx-runner",
 		RegistryDir:     DefaultRegistryDir(),
 		CatalogDir:      DefaultCatalogDir(),
 	}
-	switch runtime.GOOS {
+	switch goos {
 	case "darwin":
-		p.VerifyBinary = "/usr/local/libexec/rtmx/verify"
+		// Not under /usr/local: that is Homebrew's prefix on Intel Macs, and a
+		// root-owned /usr/local/libexec stops `brew upgrade` from running.
+		p.VerifyBinary = "/opt/rtmx/libexec/verify"
 		p.LaunchdPlist = "/Library/LaunchDaemons/com.rtmx.verify.plist"
 		p.SocketPath = "/var/run/rtmx/verify.sock"
 	case "windows":
