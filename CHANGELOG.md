@@ -3,6 +3,19 @@
 All notable changes to RTMX are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+
+- `rtmx broker provision-python` installs a root-owned, relocatable Python and a
+  hash-locked package set at `/opt/rtmx/toolchain/python` so Python projects can be
+  verified (REQ-MONO-076e). The daemon refuses a Python found on a developer PATH, which
+  until now left Python projects unverifiable. Only exact, hashed pins are accepted,
+  wheels only; a framework or Homebrew Python is refused because a copy still loads its
+  standard library from the original, developer-writable location.
+- `rtmx broker register` detects pytest projects and registers the provisioned
+  interpreter (`python3 -m pytest -q`); without the toolchain it names the step to run.
+
 ## [2.1.0] - 2026-11-29
 
 ### Known issues
