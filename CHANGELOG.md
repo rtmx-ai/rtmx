@@ -3,6 +3,15 @@
 All notable changes to RTMX are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Removed
+
+- `rtmx broker provision-python` (added in 2.1.1) is withdrawn. The broker no longer
+  installs or chooses a language interpreter; a repository provides its own toolchain
+  and dependencies, and registers its own test command. Registering a Python project
+  without a command now asks for the repository's command after `--`.
+
 ## [2.1.2] - 2026-11-30
 
 ### Fixed

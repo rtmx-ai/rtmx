@@ -10,7 +10,7 @@ import (
 
 // standardToolDirs are searched after the daemon's own PATH so a launchd or
 // systemd unit with a minimal PATH still finds the usual toolchain locations.
-var standardToolDirs = []string{GoToolchainBin, PythonToolchainBin, "/usr/local/bin", "/opt/homebrew/bin", "/usr/local/go/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"}
+var standardToolDirs = []string{GoToolchainBin, "/usr/local/bin", "/opt/homebrew/bin", "/usr/local/go/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"}
 
 // runSpace is the state of one run: the snapshot, HOME, caches, and temp. It
 // is created for the run and removed when the run ends, so nothing a run
