@@ -76,6 +76,9 @@ type VerifyConfig struct {
 	AuditLog   bool            `yaml:"audit_log"`
 	WarnStale  *bool           `yaml:"warn_stale,omitempty"`
 	AutoVerify bool            `yaml:"auto_verify"`
+	// Attestation selects how COMPLETE rows without a verifier attestation are
+	// treated: "advisory" (default; report) or "required" (count as PARTIAL).
+	Attestation string `yaml:"attestation,omitempty"`
 }
 
 // ShouldWarnStale returns true if staleness warnings are enabled (default: true).
@@ -587,6 +590,44 @@ func FindConfig(startPath string) (string, error) {
 	}
 
 	return "", fmt.Errorf("no RTMX configuration found")
+}
+
+// ProjectRoot returns the directory a project's relative paths (test_module,
+// requirement files) are anchored to: the directory holding the RTMX config,
+// found by searching upward from startPath. With no config it is startPath.
+func ProjectRoot(startPath string) string {
+	path, err := FindConfig(startPath)
+	if err != nil {
+		return startPath
+	}
+	dir := filepath.Dir(path)
+	if filepath.Base(dir) == ".rtmx" {
+		return filepath.Dir(dir)
+	}
+	return dir
+}
+
+// WorkspaceRoots returns the roots of RTMX projects enclosing projectRoot (for
+// example the monorepo root above a child project). References in a child's
+// database may be written relative to such a root. It is empty for a
+// top-level project.
+func WorkspaceRoots(projectRoot string) []string {
+	parent := filepath.Dir(projectRoot)
+	if parent == projectRoot {
+		return nil
+	}
+	path, err := FindConfig(parent)
+	if err != nil {
+		return nil
+	}
+	dir := filepath.Dir(path)
+	if filepath.Base(dir) == ".rtmx" {
+		dir = filepath.Dir(dir)
+	}
+	if dir == projectRoot {
+		return nil
+	}
+	return []string{dir}
 }
 
 // LoadFromDir loads configuration from the given directory.

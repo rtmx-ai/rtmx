@@ -582,9 +582,11 @@ func TestStatusByVersion(t *testing.T) {
 	cfgContent := "rtmx:\n  database: database.csv\n"
 	_ = os.WriteFile(filepath.Join(dir, ".rtmx", "config.yaml"), []byte(cfgContent), 0644)
 
-	csvContent := `req_id,category,requirement_text,status,priority,phase,sprint
-REQ-001,CLI,Feature one,COMPLETE,HIGH,1,v0.3.0
-REQ-002,CLI,Feature two,COMPLETE,HIGH,1,v0.3.0
+	// COMPLETE rows must cite a test that exists (REQ-MONO-072k).
+	_ = os.WriteFile(filepath.Join(dir, "cli_test.go"), []byte("package cli\n\nfunc TestOne(t *testing.T) {}\n\nfunc TestTwo(t *testing.T) {}\n"), 0644)
+	csvContent := `req_id,category,requirement_text,status,priority,phase,sprint,test_module,test_function
+REQ-001,CLI,Feature one,COMPLETE,HIGH,1,v0.3.0,cli_test.go,TestOne
+REQ-002,CLI,Feature two,COMPLETE,HIGH,1,v0.3.0,cli_test.go,TestTwo
 REQ-003,PLAN,Feature three,MISSING,HIGH,2,v0.4.0
 REQ-004,PLAN,Feature four,COMPLETE,MEDIUM,2,
 `

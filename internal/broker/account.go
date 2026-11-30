@@ -125,6 +125,8 @@ func EnsureRuntimeDirs(paths PackagePaths) error {
 		"/var/lib/rtmx",
 		"/var/lib/rtmx/work",
 		filepath.Dir(paths.KeyPath),
+		paths.RegistryDir, // root-owned
+		paths.CatalogDir,  // root-owned
 	}
 	seen := map[string]bool{}
 	for _, d := range dirs {
@@ -136,29 +138,17 @@ func EnsureRuntimeDirs(paths PackagePaths) error {
 			return fmt.Errorf("broker install: mkdir %s: %w", d, err)
 		}
 	}
-	return ChownVerifierPaths(paths)
+	return ChownRuntimePaths(paths)
 }
 
-// ChownVerifierPaths sets ownership of key/runtime dirs to the verifier account.
-func ChownVerifierPaths(paths PackagePaths) error {
+// ChownRuntimePaths gives the daemon's key and runtime directories to root. The
+// daemon runs as root and owns the signing key; the runner account (a different,
+// unprivileged identity) can traverse the work directory but nothing else
+// (REQ-MONO-076b). Installs from before the isolation work had these owned by
+// the verifier account, so upgrading takes the key over.
+func ChownRuntimePaths(paths PackagePaths) error {
 	if runtime.GOOS == "windows" {
 		return nil
-	}
-	account := paths.VerifierAccount
-	if account == "" {
-		account = "rtmx-verify"
-	}
-	u, err := user.Lookup(account)
-	if err != nil {
-		return fmt.Errorf("broker install: lookup %s for chown: %w", account, err)
-	}
-	uid, err := strconv.Atoi(u.Uid)
-	if err != nil {
-		return err
-	}
-	gid, err := strconv.Atoi(u.Gid)
-	if err != nil {
-		return err
 	}
 	targets := []string{
 		"/var/lib/rtmx",
@@ -174,7 +164,7 @@ func ChownVerifierPaths(paths PackagePaths) error {
 		if _, err := os.Stat(t); err != nil {
 			continue
 		}
-		if err := os.Chown(t, uid, gid); err != nil {
+		if err := os.Chown(t, 0, 0); err != nil {
 			return fmt.Errorf("broker install: chown %s: %w", t, err)
 		}
 	}

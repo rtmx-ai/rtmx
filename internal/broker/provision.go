@@ -18,6 +18,10 @@ type InstallLayout struct {
 	SourceBinary string // packaged verify binary to copy
 	Command      []string
 	Paths        PackagePaths
+	// GoRoot, when set, is copied to a root-owned toolchain the daemon will run
+	// (REQ-MONO-076d). The daemon refuses developer-writable tools, so without a
+	// provisioned copy it can only run what the operating system ships.
+	GoRoot string
 }
 
 // InstallPlan is the privileged enablement step (REQ-MONO-069j).
@@ -45,13 +49,21 @@ func resolvePath(root, abs string) string {
 
 // RenderLaunchdPlist returns a LaunchDaemon plist with resolved paths.
 func RenderLaunchdPlist(p PackagePaths, command []string) string {
-	cmd := append([]string{}, command...)
-	if len(cmd) == 0 {
-		cmd = []string{"go", "test", "./...", "-count=1"}
-	}
 	args := []string{p.VerifyBinary, "--socket", p.SocketPath, "--key", p.KeyPath, "--workdir", "/var/lib/rtmx/work"}
-	for _, c := range cmd {
-		args = append(args, "--command", c)
+	if len(command) == 0 {
+		// Registry mode: the command is per project and admin-owned
+		// (REQ-MONO-071j); nothing machine-wide is baked into the unit.
+		args = append(args, "--registry", p.RegistryDir)
+		if p.CatalogDir != "" {
+			args = append(args, "--catalog", p.CatalogDir)
+		}
+	} else {
+		for _, c := range command {
+			args = append(args, "--command", c)
+		}
+	}
+	if p.RunnerAccount != "" {
+		args = append(args, "--runner-user", p.RunnerAccount)
 	}
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
@@ -60,10 +72,6 @@ func RenderLaunchdPlist(p PackagePaths, command []string) string {
 <dict>
 	<key>Label</key>
 	<string>com.rtmx.verify</string>
-	<key>UserName</key>
-	<string>rtmx-verify</string>
-	<key>GroupName</key>
-	<string>rtmx-verify</string>
 	<key>ProgramArguments</key>
 	<array>
 `)
@@ -91,17 +99,19 @@ func RenderLaunchdPlist(p PackagePaths, command []string) string {
 
 // RenderSystemdUnit returns a systemd unit with resolved paths.
 func RenderSystemdUnit(p PackagePaths, command []string) string {
-	cmd := append([]string{}, command...)
-	if len(cmd) == 0 {
-		cmd = []string{"go", "test", "./...", "-count=1"}
-	}
 	exec := fmt.Sprintf("%s --socket %s --key %s --workdir /var/lib/rtmx/work", p.VerifyBinary, p.SocketPath, p.KeyPath)
-	for _, c := range cmd {
-		exec += " --command " + c
+	if len(command) == 0 {
+		exec += " --registry " + p.RegistryDir
+		if p.CatalogDir != "" {
+			exec += " --catalog " + p.CatalogDir
+		}
+	} else {
+		for _, c := range command {
+			exec += " --command " + c
+		}
 	}
-	account := p.VerifierAccount
-	if account == "" {
-		account = "rtmx-verify"
+	if p.RunnerAccount != "" {
+		exec += " --runner-user " + p.RunnerAccount
 	}
 	return fmt.Sprintf(`[Unit]
 Description=RTMX verification broker
@@ -109,8 +119,6 @@ After=network.target
 
 [Service]
 Type=simple
-User=%s
-Group=%s
 StateDirectory=rtmx
 ExecStart=%s
 Restart=on-failure
@@ -118,7 +126,7 @@ NoNewPrivileges=true
 
 [Install]
 WantedBy=multi-user.target
-`, account, account, exec)
+`, exec)
 }
 
 // Apply writes key, binary, and service unit under Layout.Root (testable without sudo).
@@ -136,7 +144,9 @@ func (p InstallPlan) Apply() error {
 	}
 	live := p.Layout.Root == ""
 	if live {
-		if err := EnsureVerifierAccount(paths.VerifierAccount); err != nil {
+		// The daemon runs as root and owns the key; the runner account is the
+		// unprivileged identity repository code runs as (REQ-MONO-076b).
+		if err := EnsureVerifierAccount(paths.RunnerAccount); err != nil {
 			return err
 		}
 		if err := EnsureRuntimeDirs(paths); err != nil {
@@ -153,6 +163,14 @@ func (p InstallPlan) Apply() error {
 	}
 	if err := os.WriteFile(binDest, raw, 0o755); err != nil {
 		return err
+	}
+
+	if live {
+		// The daemon runs as root: if a developer can replace its binary, they
+		// have root and the key. Refuse a path they can write.
+		if err := (TrustPolicy{}).CheckPath("daemon binary", binDest); err != nil {
+			return fmt.Errorf("broker install: %w", err)
+		}
 	}
 
 	keyDest := resolvePath(p.Layout.Root, paths.KeyPath)
@@ -172,8 +190,31 @@ func (p InstallPlan) Apply() error {
 		return err
 	}
 	if live {
-		if err := ChownVerifierPaths(paths); err != nil {
+		if err := ChownRuntimePaths(paths); err != nil {
 			return err
+		}
+	}
+
+	if p.Layout.GoRoot != "" {
+		dst := resolvePath(p.Layout.Root, filepath.Join(ToolchainDir, "go"))
+		if err := ProvisionToolchain(p.Layout.GoRoot, dst); err != nil {
+			return fmt.Errorf("broker install: %w", err)
+		}
+	}
+
+	if p.Layout.GoRoot != "" {
+		dst := resolvePath(p.Layout.Root, filepath.Join(ToolchainDir, "go"))
+		if err := ProvisionToolchain(p.Layout.GoRoot, dst); err != nil {
+			return fmt.Errorf("broker install: %w", err)
+		}
+	}
+
+	// Registry mode ships the default catalog; a fleet-pinned fixed command
+	// runs no catalog. Existing entries are never overwritten, so upgrade and
+	// repair keep administrator edits (REQ-MONO-073f).
+	if len(p.Layout.Command) == 0 && paths.CatalogDir != "" {
+		if err := (Catalog{Dir: resolvePath(p.Layout.Root, paths.CatalogDir)}).WriteDefaults(); err != nil {
+			return fmt.Errorf("broker install: default catalog: %w", err)
 		}
 	}
 

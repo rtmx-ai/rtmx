@@ -34,6 +34,8 @@ func TestServeAndDialSubmitRoundTrip(t *testing.T) {
 			WorkDir:    dir,
 			Command:    okCommand(),
 			Key:        priv,
+
+			AllowSameUserRunner: true,
 		})
 	}()
 	deadline := time.Now().Add(5 * time.Second)

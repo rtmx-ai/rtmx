@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "ok": false,
+  "error": "unsupported protocol version 99; this broker supports 0, 1; upgrade or downgrade the client to match",
+  "code": "unsupported_version",
+  "supported_versions": [
+    0,
+    1
+  ]
+}

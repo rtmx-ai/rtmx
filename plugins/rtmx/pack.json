@@ -1,7 +1,7 @@
 {
   "name": "rtmx",
   "description": "Shared RTMX agent-plugin pack (MCP + skills). Source of truth for marketplace wrappers and rtmx plugin emit.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "mcp": "mcp.json",
   "skills": [
     "skills/rtmx-loop",

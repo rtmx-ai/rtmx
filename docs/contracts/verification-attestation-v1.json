@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://rtmx.ai/contracts/verification-attestation-v1.json",
   "title": "RTMX Verification Attestation v1",
-  "description": "A signed proof that a verifier executed a configured test command at a commit (REQ-MONO-069a). The signature covers the requirement id, commit SHA, command, and output hash.",
+  "description": "A signed proof that a verifier executed a configured test command at a commit (REQ-MONO-069a). The signature covers the requirement id, commit SHA, command, and output hash, and, when present, the repository identity (repo_id), the project directory (project_dir), and the schema marker (schema). These three are optional so that records written before they existed remain valid; they are additive within v1 and, when empty, are omitted from the record and from the signed bytes, and when present they are appended last in the canonical bytes in that order (REQ-MONO-075c, REQ-MONO-075d). A record with no schema is a legacy v0 record and verifies over the original bytes; a record whose schema a reader does not know is refused.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -35,6 +35,22 @@
       "type": "string",
       "minLength": 1,
       "description": "Ed25519 signature over the canonical payload, base64."
+    },
+    "repo_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "Repository identity: the SHA of the repository's root commit. Binds the attestation to one repository (REQ-MONO-072i). Absent on legacy records, which readers report as legacy."
+    },
+    "project_dir": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
+      "description": "Project directory relative to the repository root, for a project inside a monorepo. Omitted for a root-scoped project and on records written before project directories existed (REQ-MONO-073c)."
+    },
+    "schema": {
+      "type": "string",
+      "pattern": "^rtmx\\.attestation/v[0-9]+$",
+      "description": "Record schema marker, covered by the signature so it cannot be added, removed, or edited without invalidating the record. New records carry rtmx.attestation/v1. Absent on legacy v0 records (REQ-MONO-075c)."
     }
   },
   "examples": [
@@ -44,6 +60,16 @@
       "command": "go test ./internal/attestation/ -count=1",
       "output_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "requirement_id": "REQ-VERIFY-001",
+      "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+      "command": "go test -count=1 ./...",
+      "output_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+      "project_dir": "rtmx",
+      "schema": "rtmx.attestation/v1"
     }
   ]
 }

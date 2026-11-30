@@ -419,8 +419,7 @@ func callbackHandler(expectedState string, resultCh chan<- callbackResult) http.
 			if desc != "" {
 				msg += ": " + desc
 			}
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = fmt.Fprintf(w, "Authentication Failed\n\n%s\n\nYou may close this window.", msg)
+			writeCallbackPage(w, http.StatusBadRequest, pageFailure, "Authentication failed", msg)
 			resultCh <- callbackResult{err: fmt.Errorf("%s", msg)}
 			return
 		}
@@ -428,22 +427,19 @@ func callbackHandler(expectedState string, resultCh chan<- callbackResult) http.
 		// Validate state.
 		state := r.URL.Query().Get("state")
 		if state != expectedState {
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = fmt.Fprint(w, "Authentication Failed\n\nState mismatch.\n\nYou may close this window.")
+			writeCallbackPage(w, http.StatusBadRequest, pageFailure, "Authentication failed", "State mismatch: the response did not match this login attempt.")
 			resultCh <- callbackResult{err: fmt.Errorf("state mismatch: expected %q, got %q", expectedState, state)}
 			return
 		}
 
 		code := r.URL.Query().Get("code")
 		if code == "" {
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = fmt.Fprint(w, "Authentication Failed\n\nNo authorization code received.\n\nYou may close this window.")
+			writeCallbackPage(w, http.StatusBadRequest, pageFailure, "Authentication failed", "No authorization code was received.")
 			resultCh <- callbackResult{err: fmt.Errorf("no authorization code in callback")}
 			return
 		}
 
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = fmt.Fprint(w, "Authentication Successful\n\nYou may close this window and return to the CLI.")
+		writeCallbackPage(w, http.StatusOK, pageSuccess, "Authentication successful", "Return to your terminal to continue.")
 		resultCh <- callbackResult{code: code}
 	})
 }

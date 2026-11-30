@@ -1,0 +1,124 @@
+{
+  "description": "Signed attestation records. Every reader must agree on the expect value. Regenerate with RTMX_UPDATE_FIXTURES=1 go test ./internal/attestation -run TestFixture.",
+  "public_key": "e6rU/x+TlMTD0hvKPf7erIzwWQniQSoClTCCOu03/B4=",
+  "records": [
+    {
+      "name": "v0 legacy: no repo_id, no project_dir, no schema",
+      "expect": "valid",
+      "record": {
+        "requirement_id": "REQ-FIX-001",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "go test -count=1 ./...",
+        "output_hash": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+        "signature": "ptDmpVrqDGcvZeeT4v44tdmPYNVCBnOAHpMlC7l1mme3HEQN9/QYxYre26narZz4HO7duGpeUvVsMubuEUg1Cw=="
+      }
+    },
+    {
+      "name": "v0 with repo_id",
+      "expect": "valid",
+      "record": {
+        "requirement_id": "REQ-FIX-001",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "go test -count=1 ./...",
+        "output_hash": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+        "signature": "wgl3HWrmlohkMD5Y0EjnvLxdnFVW/oZbflMkLDnOJh9N09aTX72zfVp3F4MiUcLMqsGPL4i+MF7El4O1Wgs/DA==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80"
+      }
+    },
+    {
+      "name": "v0 with repo_id and project_dir",
+      "expect": "valid",
+      "record": {
+        "requirement_id": "REQ-FIX-001",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "go test -count=1 ./...",
+        "output_hash": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+        "signature": "btoFbJWXN554jO7k8zLzfZaG2BVXZrVHgMlZkRA/k15SvPzrDh9U6w0EoQGHl4u8OMzJYKYr0HdwHXj16InbBA==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+        "project_dir": "rtmx"
+      }
+    },
+    {
+      "name": "v1 with repo_id",
+      "expect": "valid",
+      "record": {
+        "requirement_id": "REQ-FIX-001",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "go test -count=1 ./...",
+        "output_hash": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+        "signature": "lnaInlTt96drXFd+M+AgPn5d57jbfFT0riU2PC+CsSgTu/EJFYlC6E58u96WbNYhTRwNeKtGvCsYqUECGft7CA==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+        "schema": "rtmx.attestation/v1"
+      }
+    },
+    {
+      "name": "v1 with repo_id, project_dir and schema",
+      "expect": "valid",
+      "record": {
+        "requirement_id": "REQ-FIX-001",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "go test -count=1 ./...",
+        "output_hash": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+        "signature": "od6By9FhrcjR7RrBpkpSHrjEuLlmqgA2UFPaMNo+V2tqHSfzPa57k1Jmb6Hp9h5MEy2y/EVdrOiQy+alrGQ5AA==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+        "project_dir": "rtmx",
+        "schema": "rtmx.attestation/v1"
+      }
+    },
+    {
+      "name": "v1 with shell metacharacters in the command",
+      "expect": "valid",
+      "record": {
+        "requirement_id": "REQ-FIX-001",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "cd rtmx \u0026\u0026 go test ./... \u003e /dev/null",
+        "output_hash": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+        "signature": "jV+sUdORhw1t24aQ0sA0ohHXZQygGTJEkOTwlbFxKobv3aNuifWoDNGvb3N77BmrgvPkr8G/1tujdyyNDWz8Bw==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+        "project_dir": "rtmx",
+        "schema": "rtmx.attestation/v1"
+      }
+    },
+    {
+      "name": "v1 with a tampered command",
+      "expect": "invalid",
+      "record": {
+        "requirement_id": "REQ-FIX-001",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "true",
+        "output_hash": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+        "signature": "od6By9FhrcjR7RrBpkpSHrjEuLlmqgA2UFPaMNo+V2tqHSfzPa57k1Jmb6Hp9h5MEy2y/EVdrOiQy+alrGQ5AA==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+        "project_dir": "rtmx",
+        "schema": "rtmx.attestation/v1"
+      }
+    },
+    {
+      "name": "v1 with its schema marker stripped",
+      "expect": "invalid",
+      "record": {
+        "requirement_id": "REQ-FIX-001",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "go test -count=1 ./...",
+        "output_hash": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+        "signature": "od6By9FhrcjR7RrBpkpSHrjEuLlmqgA2UFPaMNo+V2tqHSfzPa57k1Jmb6Hp9h5MEy2y/EVdrOiQy+alrGQ5AA==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+        "project_dir": "rtmx"
+      }
+    },
+    {
+      "name": "v2 schema this reader does not know",
+      "expect": "unsupported_schema",
+      "record": {
+        "requirement_id": "REQ-FIX-001",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "go test -count=1 ./...",
+        "output_hash": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+        "signature": "wmpkAosoDe/3IjieJcbg2GNhqzn0E1g7TpiYPiszNOxCt7oJVDCMION615lqS1xZfeWYM1Yt6Zi9392QwFdPDg==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+        "project_dir": "rtmx",
+        "schema": "rtmx.attestation/v2"
+      }
+    }
+  ]
+}

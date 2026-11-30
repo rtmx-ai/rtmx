@@ -1,0 +1,192 @@
+package broker
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+// standardToolDirs are searched after the daemon's own PATH so a launchd or
+// systemd unit with a minimal PATH still finds the usual toolchain locations.
+var standardToolDirs = []string{GoToolchainBin, "/usr/local/bin", "/opt/homebrew/bin", "/usr/local/go/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"}
+
+// runSpace is the state of one run: the snapshot, HOME, caches, and temp. It
+// is created for the run and removed when the run ends, so nothing a run
+// writes (credentials it finds, caches it poisons) is visible to the next one
+// (REQ-MONO-076c).
+type runSpace struct {
+	Root  string // removed on Close
+	State string // HOME, caches, temp
+}
+
+func newRunSpace(workDir string, as *RunAs) (*runSpace, error) {
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		return nil, err
+	}
+	root, err := os.MkdirTemp(workDir, "run-") // mode 0700
+	if err != nil {
+		return nil, err
+	}
+	state := filepath.Join(root, "state")
+	// Ownership goes to the runner before anything is created inside, so the
+	// daemon never has to touch what the runner writes.
+	if err := as.chown(root); err != nil {
+		_ = os.RemoveAll(root)
+		return nil, err
+	}
+	if err := os.Mkdir(state, 0o700); err != nil {
+		_ = os.RemoveAll(root)
+		return nil, err
+	}
+	if err := as.chown(state); err != nil {
+		_ = os.RemoveAll(root)
+		return nil, err
+	}
+	return &runSpace{Root: root, State: state}, nil
+}
+
+// Close removes everything the run wrote. os.RemoveAll uses unlinkat on Unix,
+// so a symlink the run planted is unlinked, not followed.
+func (s *runSpace) Close() error { return os.RemoveAll(s.Root) }
+
+// runnerPath is the daemon's PATH (administrator-controlled) followed by the
+// standard toolchain directories, de-duplicated, order preserved.
+func runnerPath() string {
+	seen := map[string]bool{}
+	var parts []string
+	add := func(p string) {
+		if p != "" && !seen[p] {
+			seen[p] = true
+			parts = append(parts, p)
+		}
+	}
+	for _, p := range filepath.SplitList(os.Getenv("PATH")) {
+		add(p)
+	}
+	if runtime.GOOS != "windows" {
+		for _, p := range standardToolDirs {
+			add(p)
+		}
+	}
+	return strings.Join(parts, string(filepath.ListSeparator))
+}
+
+// runnerEnv builds the complete environment for a runner. Nothing is inherited
+// from the client or from the daemon process except the daemon's PATH:
+// HOME, caches, and temp live under state, and extra (from the registry or
+// catalog entry, both admin-owned) is applied last (REQ-MONO-073e).
+func runnerEnv(state string, extra map[string]string, as *RunAs) ([]string, error) {
+	for k := range extra {
+		if k == "" || strings.ContainsAny(k, "=\x00") {
+			return nil, fmt.Errorf("broker: invalid environment variable name %q", k)
+		}
+	}
+	dirs := map[string]string{
+		"HOME":           filepath.Join(state, "home"),
+		"TMPDIR":         filepath.Join(state, "tmp"),
+		"GOCACHE":        filepath.Join(state, "gocache"),
+		"GOPATH":         filepath.Join(state, "gopath"),
+		"XDG_CACHE_HOME": filepath.Join(state, "cache"),
+	}
+	for _, d := range dirs {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return nil, err
+		}
+		// The daemon creates these as root; the runner must own them to use them.
+		if err := as.chown(d); err != nil {
+			return nil, err
+		}
+	}
+	env := map[string]string{"PATH": runnerPath(), "LANG": "C.UTF-8"}
+	for k, v := range dirs {
+		env[k] = v
+	}
+	for k, v := range extra {
+		env[k] = v
+	}
+	out := make([]string, 0, len(env))
+	for k, v := range env {
+		out = append(out, k+"="+v)
+	}
+	return out, nil
+}
+
+// lookPathIn resolves file against the given PATH list (not the process's). A
+// name with a path separator is returned as given: it is relative to the
+// command's working directory, or absolute. On Windows a name with no extension
+// is also tried with each PATHEXT extension, so "cmd" finds cmd.exe.
+func lookPathIn(file, pathList string) (string, error) {
+	var exts []string
+	if runtime.GOOS == "windows" {
+		exts = parsePathExt(os.Getenv("PATHEXT"))
+	}
+	return lookPathExts(file, pathList, exts)
+}
+
+// parsePathExt splits a PATHEXT value, defaulting to the Windows standard.
+func parsePathExt(v string) []string {
+	if strings.TrimSpace(v) == "" {
+		v = ".COM;.EXE;.BAT;.CMD"
+	}
+	var out []string
+	for _, e := range strings.Split(v, ";") {
+		if e = strings.TrimSpace(e); e != "" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func lookPathExts(file, pathList string, exts []string) (string, error) {
+	if strings.ContainsRune(file, '/') || (runtime.GOOS == "windows" && strings.ContainsRune(file, '\\')) {
+		return file, nil
+	}
+	names := []string{file}
+	if filepath.Ext(file) == "" {
+		for _, e := range exts {
+			names = append(names, file+e)
+		}
+	}
+	for _, dir := range filepath.SplitList(pathList) {
+		if dir == "" {
+			continue
+		}
+		for _, name := range names {
+			p := filepath.Join(dir, name)
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() && (runtime.GOOS == "windows" || fi.Mode()&0o111 != 0) {
+				return p, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("broker: %q not found on the broker's PATH", file)
+}
+
+// lookPathTrusted is lookPathIn that, under a trust policy, skips candidates a
+// developer could have planted or modified and keeps looking, so a writable
+// directory early on PATH cannot choose the tool (REQ-MONO-076d). When every
+// candidate is untrusted the trust failure is reported, not "not found".
+func lookPathTrusted(file, pathList string, trust *TrustPolicy) (string, error) {
+	if trust == nil || strings.ContainsRune(file, '/') {
+		return lookPathIn(file, pathList)
+	}
+	var firstErr error
+	for _, dir := range filepath.SplitList(pathList) {
+		p, err := lookPathIn(file, dir)
+		if err != nil {
+			continue
+		}
+		if err := trust.CheckPath("tool", p); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		return p, nil
+	}
+	if firstErr != nil {
+		return "", firstErr
+	}
+	return "", fmt.Errorf("broker: %q not found on the broker's PATH", file)
+}

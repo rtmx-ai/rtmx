@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,12 +17,10 @@ import (
 var (
 	brokerSourceBinary string
 	brokerPrefix       string
+	brokerGoRoot       string
 )
 
-var brokerCmd = &cobra.Command{
-	Use:   "broker",
-	Short: "Install and manage the packaged verification broker",
-	Long: `The verification broker ships inside the rtmx package. Enabling or
+const brokerLong = `The verification broker ships inside the rtmx package. Enabling or
 reloading it requires administrator rights (REQ-MONO-069j): create the
 verifier account, install the LaunchDaemon/systemd unit, and place the
 signing key.
@@ -31,44 +30,243 @@ elevate once automatically. Steady-state verify does not prompt.
 
   rtmx broker install    # elevates if needed
   rtmx broker upgrade
-  rtmx broker status`,
+  rtmx broker register   # allow the broker to verify this repository
+  rtmx broker status`
+
+var brokerRegistryDir string
+
+func init() {
+	// The CLI and the daemon report versions on the same footing; the daemon
+	// build stamps broker.BuildVersion itself at link time.
+	broker.BuildVersion = Version
 }
 
-var brokerInstallCmd = &cobra.Command{
-	Use:   "install",
-	Short: "Enable the packaged broker (requires administrator)",
-	RunE:  runBrokerInstall,
+// brokerNoticeWriter receives daemon/CLI mismatch warnings. Stderr, so they
+// never mix with machine-readable stdout.
+var brokerNoticeWriter io.Writer = os.Stderr
+
+// brokerCompatNotice asks the daemon at sock who it is and returns a warning
+// when it is older or newer than this rtmx supports. It returns "" when the
+// daemon matches or cannot be reached: reachability is reported elsewhere.
+func brokerCompatNotice(sock string) string {
+	if !broker.SocketReachable(sock) {
+		return ""
+	}
+	st, err := broker.Hello(sock)
+	if err != nil {
+		return ""
+	}
+	return st.Compatibility()
 }
 
-var brokerUpgradeCmd = &cobra.Command{
-	Use:   "upgrade",
-	Short: "Replace the broker binary from the rtmx package and reload the service",
-	RunE:  runBrokerInstall, // same Apply path; reloads after
+// brokerCatalogDir overrides the catalog directory for status (tests, fleets).
+var brokerCatalogDir string
+
+func newBrokerCmd() *cobra.Command {
+	root := &cobra.Command{
+		Use:   "broker",
+		Short: "Install and manage the packaged verification broker",
+		Long:  brokerLong,
+	}
+	install := &cobra.Command{
+		Use:   "install",
+		Short: "Enable the packaged broker (requires administrator)",
+		RunE:  runBrokerInstall,
+	}
+	upgrade := &cobra.Command{
+		Use:   "upgrade",
+		Short: "Replace the broker binary from the rtmx package and reload the service",
+		// repair is the same operation: reinstall from this package, keep the
+		// signing key and admin edits (REQ-MONO-075f).
+		Aliases: []string{"repair"},
+		RunE:    runBrokerInstall, // same Apply path; reloads after
+	}
+	status := &cobra.Command{
+		Use:   "status",
+		Short: "Show broker reachability, public key, and this repository's registration",
+		RunE:  runBrokerStatus,
+	}
+	register := &cobra.Command{
+		Use:   "register [-- test command...]",
+		Short: "Allow the broker to verify this repository (requires administrator)",
+		Long: `Record this repository's identity (its root commit) and the test command the
+broker runs, in the administrator-owned registry. The broker only runs
+commands an administrator registered; a repository's own files can never
+choose what the broker executes (REQ-MONO-072i).
+
+The command defaults to the detected test runner; pass one after -- to
+override:
+
+  rtmx broker register -- go test ./...
+
+In a monorepo, a project is a directory inside one repository. Register from
+inside it, or name it with --subdir. --workspace registers every project listed
+under rtmx.workspace.projects in rtmx.yaml with a single administrator prompt.
+
+Repositories you never register still verify when the broker's default-runner
+catalog (installed with the broker) recognizes the project; registering pins a
+specific command instead.`,
+		RunE: runBrokerRegister,
+	}
+	install.Flags().StringVar(&brokerSourceBinary, "binary", "", "path to packaged verify binary (default: discover next to rtmx)")
+	upgrade.Flags().StringVar(&brokerSourceBinary, "binary", "", "path to packaged verify binary (default: discover next to rtmx)")
+	for _, c := range []*cobra.Command{install, upgrade} {
+		c.Flags().StringVar(&brokerGoRoot, "go-root", "", "GOROOT to copy into the root-owned toolchain the daemon runs (default: detected from go on PATH)")
+	}
+	root.PersistentFlags().StringVar(&brokerPrefix, "prefix", "", "package prefix that stages libexec/share (Homebrew Cellar)")
+	for _, c := range []*cobra.Command{register, status} {
+		c.Flags().StringVar(&brokerRegistryDir, "registry-dir", "", "registry directory (default: "+broker.DefaultRegistryDir()+")")
+	}
+	register.Flags().String("repo", "", "repository to register (default: current directory)")
+	register.Flags().String("subdir", "", "project directory inside the repository (default: where --repo sits in the repository)")
+	register.Flags().Bool("workspace", false, "register every project listed in the workspace with one elevation")
+	status.Flags().StringVar(&brokerCatalogDir, "catalog-dir", "", "default-runner catalog directory (default: "+broker.DefaultCatalogDir()+")")
+	root.AddCommand(install, upgrade, status, register)
+	return root
 }
 
-var brokerStatusCmd = &cobra.Command{
-	Use:   "status",
-	Short: "Show whether the packaged broker is reachable",
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		sock := broker.DefaultBrokerSocket()
-		if broker.SocketReachable(sock) {
-			cmd.Printf("broker: reachable at %s\n", sock)
-			return nil
-		}
-		cmd.Printf("broker: not reachable at %s\n", sock)
-		cmd.Printf("install with: %s\n", broker.BrokerInstallHint)
-		return NewExitError(1, "broker not installed or not running")
-	},
+func newBrokerCmdForTest() *cobra.Command {
+	brokerRegistryDir, brokerPrefix, brokerSourceBinary, brokerCatalogDir, brokerGoRoot = "", "", "", "", ""
+	return newBrokerCmd()
 }
 
 func init() {
-	brokerInstallCmd.Flags().StringVar(&brokerSourceBinary, "binary", "", "path to packaged verify binary (default: discover next to rtmx)")
-	brokerUpgradeCmd.Flags().StringVar(&brokerSourceBinary, "binary", "", "path to packaged verify binary (default: discover next to rtmx)")
-	brokerCmd.PersistentFlags().StringVar(&brokerPrefix, "prefix", "", "package prefix that stages libexec/share (Homebrew Cellar)")
-	brokerCmd.AddCommand(brokerInstallCmd)
-	brokerCmd.AddCommand(brokerUpgradeCmd)
-	brokerCmd.AddCommand(brokerStatusCmd)
-	rootCmd.AddCommand(brokerCmd)
+	rootCmd.AddCommand(newBrokerCmd())
+}
+
+func registryDirOrDefault() string {
+	if brokerRegistryDir != "" {
+		return brokerRegistryDir
+	}
+	return broker.DefaultRegistryDir()
+}
+
+// reportDaemonIdentity prints what the daemon says about itself and, when it
+// does not match this rtmx, a warning that names the repair. It needs no
+// privilege (REQ-MONO-075f).
+func reportDaemonIdentity(cmd *cobra.Command, sock string) {
+	st, err := broker.Hello(sock)
+	if err != nil {
+		cmd.Printf("daemon: could not identify (%v)\n", err)
+		return
+	}
+	if st.Legacy {
+		cmd.Println("daemon: older (does not report its version)")
+	} else {
+		versions := make([]string, len(st.SupportedVersions))
+		for i, v := range st.SupportedVersions {
+			versions[i] = fmt.Sprint(v)
+		}
+		iso := st.Isolation
+		if iso == "" {
+			iso = "unknown"
+		}
+		cmd.Printf("daemon: version %s, protocol %s, mode %s, isolation %s\n", st.Version, strings.Join(versions, ", "), st.Mode, iso)
+	}
+	if w := st.IsolationWarning(); w != "" {
+		cmd.Printf("warning: %s\n", w)
+	}
+	if w := st.Compatibility(); w != "" {
+		cmd.Printf("warning: %s\n", w)
+	}
+}
+
+func runBrokerStatus(cmd *cobra.Command, _ []string) error {
+	sock := os.Getenv(envVerifierSocket)
+	if sock == "" {
+		sock = broker.DefaultBrokerSocket()
+	}
+	reachable := broker.SocketReachable(sock)
+	if reachable {
+		cmd.Printf("broker: reachable at %s\n", sock)
+		reportDaemonIdentity(cmd, sock)
+	} else {
+		cmd.Printf("broker: not reachable at %s\n", sock)
+		cmd.Printf("install with: %s\n", broker.BrokerInstallHint)
+	}
+	pubPath := os.Getenv(envVerifierPubKey)
+	if pubPath == "" {
+		pubPath = broker.DefaultPublicKeyPath()
+	}
+	if _, err := broker.LoadPublicKey(pubPath); err != nil {
+		cmd.Printf("public key: missing at %s (restart the broker to publish it: rtmx broker upgrade)\n", pubPath)
+	} else {
+		cmd.Printf("public key: %s\n", pubPath)
+	}
+	reportProjectResolution(cmd)
+	if !reachable {
+		return NewExitError(1, "broker not installed or not running")
+	}
+	return nil
+}
+
+// detectRegisterCommand picks a default broker command only when a build file
+// proves the runner. DetectTestCommand falls back to `go test` for any
+// directory, which would register a wrong command for a non-Go project.
+func detectRegisterCommand(dir string) (string, []string) {
+	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+		return "go", []string{"test", "./..."}
+	}
+	if name, rest := DetectTestCommand(dir); name != "go" {
+		return name, rest
+	}
+	return "", nil
+}
+
+func runBrokerRegister(cmd *cobra.Command, args []string) error {
+	repo, _ := cmd.Flags().GetString("repo")
+	if repo == "" {
+		repo = "."
+	}
+	repo, err := filepath.Abs(repo)
+	if err != nil {
+		return err
+	}
+	if ws, _ := cmd.Flags().GetBool("workspace"); ws {
+		if len(args) > 0 {
+			return fmt.Errorf("--workspace detects each project's command; do not pass one after --")
+		}
+		return runBrokerRegisterWorkspace(cmd, repo)
+	}
+	subdir, _ := cmd.Flags().GetString("subdir")
+	root, id, dir, err := projectTarget(repo, subdir)
+	if err != nil {
+		return err
+	}
+	argv := args
+	if len(argv) == 0 {
+		name, rest := detectRegisterCommand(filepath.Join(root, filepath.FromSlash(dir)))
+		if name == "" {
+			return fmt.Errorf("no test runner detected in %s; pass the command after --, as in `rtmx broker register -- go test ./...`", filepath.Join(root, filepath.FromSlash(dir)))
+		}
+		argv = append([]string{name}, rest...)
+	}
+	if brokerRegistryDir == "" && !broker.IsPrivileged() {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		elevated := []string{exe, "broker", "register", "--repo", repo}
+		if subdir != "" {
+			elevated = append(elevated, "--subdir", subdir)
+		}
+		elevated = append(elevated, "--")
+		elevated = append(elevated, argv...)
+		if err := broker.ElevateOS(elevated); err != nil {
+			return fmt.Errorf("%w\n(register needs administrator rights; run: sudo rtmx broker register --repo %s -- %s)",
+				err, repo, strings.Join(argv, " "))
+		}
+		return nil
+	}
+	if err := (broker.Registry{Dir: registryDirOrDefault()}).RegisterProject(id, dir, argv); err != nil {
+		return err
+	}
+	if dir == "" {
+		cmd.Printf("registered %s: %s\n", id, strings.Join(argv, " "))
+	} else {
+		cmd.Printf("registered %s (project %s): %s\n", id, dir, strings.Join(argv, " "))
+	}
+	return nil
 }
 
 func runBrokerInstall(cmd *cobra.Command, _ []string) error {
@@ -84,6 +282,11 @@ func runBrokerInstall(cmd *cobra.Command, _ []string) error {
 		if brokerSourceBinary != "" {
 			args = append(args, "--binary", brokerSourceBinary)
 		}
+		// Detect the Go install here, as the invoking user: the elevated child has
+		// root's PATH, which usually lacks a Homebrew or user-installed go.
+		if goRoot := resolveGoRoot(brokerGoRoot); goRoot != "" {
+			args = append(args, "--go-root", goRoot)
+		}
 		if err := broker.ElevateOS(args); err != nil {
 			return fmt.Errorf("%w\n(hint: %s)", err, broker.BrokerInstallHint)
 		}
@@ -92,6 +295,7 @@ func runBrokerInstall(cmd *cobra.Command, _ []string) error {
 		if err := waitBrokerReachable(sock, 10*time.Second); err != nil {
 			return err
 		}
+		warnIfDaemonMismatched(cmd, sock)
 		return nil
 	}
 	src, err := resolvePackagedVerifyBinary(brokerSourceBinary)
@@ -99,9 +303,14 @@ func runBrokerInstall(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	paths := broker.DefaultPackagePaths()
+	goRoot := resolveGoRoot(brokerGoRoot)
+	if goRoot == "" && brokerGoRoot == "" {
+		cmd.PrintErrln("note: no Go installation found, so the daemon will run only operating-system tools; pass --go-root to provision one")
+	}
 	plan := broker.InstallPlan{Layout: broker.InstallLayout{
 		SourceBinary: src,
 		Paths:        paths,
+		GoRoot:       goRoot,
 	}}
 	if err := plan.Apply(); err != nil {
 		return fmt.Errorf("%w\n(hint: run as root/administrator: %s)", err, broker.BrokerInstallHint)
@@ -111,12 +320,22 @@ func runBrokerInstall(cmd *cobra.Command, _ []string) error {
 	}
 	if err := waitBrokerReachable(paths.SocketPath, 10*time.Second); err != nil {
 		return fmt.Errorf("%w\n(check: id %s; launchctl print system/com.rtmx.verify or systemctl status rtmx-verify)",
-			err, paths.VerifierAccount)
+			err, paths.RunnerAccount)
 	}
-	cmd.Printf("broker installed: binary=%s key=%s socket=%s account=%s\n",
-		paths.VerifyBinary, paths.KeyPath, paths.SocketPath, paths.VerifierAccount)
+	cmd.Printf("broker installed: binary=%s key=%s socket=%s runner=%s\n",
+		paths.VerifyBinary, paths.KeyPath, paths.SocketPath, paths.RunnerAccount)
 	cmd.Println("steady-state rtmx verify connects without prompting for administrator credentials.")
+	warnIfDaemonMismatched(cmd, paths.SocketPath)
 	return nil
+}
+
+// warnIfDaemonMismatched is the post-install check: the daemon that answers on
+// the socket must be the build just installed. A service that did not reload
+// keeps serving the old one, which this catches and names the repair for.
+func warnIfDaemonMismatched(cmd *cobra.Command, sock string) {
+	if w := brokerCompatNotice(sock); w != "" {
+		cmd.PrintErrf("warning: %s\n", w)
+	}
 }
 
 func waitBrokerReachable(socket string, timeout time.Duration) error {
@@ -180,7 +399,11 @@ func enableBrokerService(paths broker.PackagePaths) error {
 		if paths.LaunchdPlist == "" {
 			return nil
 		}
-		_ = exec.Command("launchctl", "bootout", "system/"+filepath.Base(strings.TrimSuffix(filepath.Base(paths.LaunchdPlist), ".plist"))).Run()
+		label := "system/" + strings.TrimSuffix(filepath.Base(paths.LaunchdPlist), ".plist")
+		_ = exec.Command("launchctl", "bootout", label).Run()
+		// A service an administrator disabled (for example to stop a daemon until
+		// a fix shipped) will not bootstrap until it is enabled again.
+		_ = exec.Command("launchctl", "enable", label).Run()
 		out, err := exec.Command("launchctl", "bootstrap", "system", paths.LaunchdPlist).CombinedOutput()
 		if err != nil {
 			// Older macOS used load.
@@ -203,4 +426,66 @@ func enableBrokerService(paths broker.PackagePaths) error {
 		}
 		return nil
 	}
+}
+
+func catalogDirOrDefault() string {
+	if brokerCatalogDir != "" {
+		return brokerCatalogDir
+	}
+	if d := os.Getenv(broker.EnvVerifierCatalog); d != "" {
+		return d
+	}
+	return broker.DefaultCatalogDir()
+}
+
+// reportProjectResolution explains, without elevation, how the project in the
+// current directory would verify: a registry entry, a catalog entry, or nothing
+// (REQ-MONO-073f).
+func reportProjectResolution(cmd *cobra.Command) {
+	id, err := broker.RepoIdentity(".")
+	if err != nil {
+		return
+	}
+	dir, err := broker.ProjectPrefix(".")
+	if err != nil {
+		return
+	}
+	label := id
+	if dir != "" {
+		label = id + " (project " + dir + ")"
+	}
+	if r, err := (broker.Registry{Dir: registryDirOrDefault()}).Resolve(id, dir); err == nil {
+		cmd.Printf("repository %s: registered\n", label)
+		cmd.Printf("  runs (registry): %s\n", strings.Join(r.Command, " "))
+		return
+	}
+	cmd.Printf("repository %s: not registered\n", label)
+	root, err := broker.RepoRoot(".")
+	if err == nil {
+		if r, ok, err := (broker.Catalog{Dir: catalogDirOrDefault()}).Match(root, dir); err == nil && ok {
+			cmd.Printf("  runs (catalog entry %s): %s\n", r.Name, strings.Join(r.Command, " "))
+			return
+		} else if err != nil {
+			cmd.Printf("  catalog unavailable: %v\n", err)
+		}
+	}
+	cmd.Printf("  runs: none; register it with `rtmx broker register` (no catalog entry matches this project)\n")
+}
+
+// resolveGoRoot returns the explicit GOROOT, or the one behind the go on PATH
+// or in a standard location, or "" when there is none.
+func resolveGoRoot(explicit string) string {
+	if explicit != "" {
+		return explicit
+	}
+	var candidates []string
+	if p, err := exec.LookPath("go"); err == nil {
+		candidates = append(candidates, p)
+	}
+	candidates = append(candidates, "/opt/homebrew/bin/go", "/usr/local/go/bin/go", "/usr/local/bin/go")
+	root, err := broker.DetectGoRoot(candidates)
+	if err != nil {
+		return ""
+	}
+	return root
 }

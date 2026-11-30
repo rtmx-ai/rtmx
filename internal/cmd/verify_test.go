@@ -115,6 +115,8 @@ REQ-AUTH-001,AUTH,Login,Login shall work,Tests pass,test_auth.py,test_login,Unit
 REQ-AUTH-002,AUTH,Logout,Logout shall work,Tests pass,test_auth.py,test_logout,Unit Test,MISSING,HIGH,1,,,,,,,,,
 `
 	_ = os.WriteFile(filepath.Join(rtmxDir, "database.csv"), []byte(dbContent), 0644)
+	// The cited tests must exist: unresolved references are refused (REQ-MONO-072d).
+	_ = os.WriteFile(filepath.Join(tmpDir, "test_auth.py"), []byte("def test_login():\n    pass\n\n\ndef test_logout():\n    pass\n"), 0644)
 
 	// Write results file with one passing test
 	resultsContent := `[

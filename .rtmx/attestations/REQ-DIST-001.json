@@ -1,0 +1,9 @@
+{
+  "requirement_id": "REQ-DIST-001",
+  "commit_sha": "b71d8bace7c472dd0565f1cb6ea17241647e8584",
+  "command": "go test -count=1 ./...",
+  "output_hash": "859ea078d70a1b58050e4d7ed2f11311c052baa82d0032bb93e4573f59cb27e4",
+  "signature": "miczMaUzHsb4KZ8pQmERs5gmPZkfWdhy8tDZX2DO56Z6tgg7S4r+sG7Ho0V6b3GJX5C2/lWI5JbPjPU1Mc/BAg==",
+  "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+  "project_dir": "rtmx"
+}

@@ -339,6 +339,13 @@ func writeTestDB(t *testing.T, path string) {
 
 	db := database.NewDatabase()
 
+	// COMPLETE rows must cite a test that exists (REQ-MONO-072k).
+	root := filepath.Dir(path)
+	if filepath.Base(root) == ".rtmx" {
+		root = filepath.Dir(root)
+	}
+	must(t, os.MkdirAll(root, 0o755))
+	must(t, os.WriteFile(filepath.Join(root, "first_test.go"), []byte("package p\n\nfunc TestFirst(t *testing.T) {}\n"), 0o644))
 	r1 := &database.Requirement{
 		ReqID:           "REQ-TEST-001",
 		Category:        "CORE",
@@ -346,6 +353,7 @@ func writeTestDB(t *testing.T, path string) {
 		Status:          database.StatusComplete,
 		Priority:        database.PriorityHigh,
 		Phase:           1,
+		TestModule:      "first_test.go",
 		TestFunction:    "TestFirst",
 	}
 	r2 := &database.Requirement{
@@ -1267,8 +1275,8 @@ echo 'not ok 2 - test_delete'
 		}{
 			{"test_login", "auth::test_login", false},         // :: suffix match
 			{"TestDatabaseSetup", "TestDatabaseSetup", false}, // exact match
-			{"test_signup", "test_signup", false},              // exact match
-			{"nonexistent", "", true},                          // no match
+			{"test_signup", "test_signup", false},             // exact match
+			{"nonexistent", "", true},                         // no match
 		}
 
 		for _, tt := range tests {
@@ -1307,6 +1315,7 @@ echo 'not ok 2 - test_delete'
 			Status:          database.StatusMissing,
 			Priority:        database.PriorityHigh,
 			Phase:           1,
+			TestModule:      "v_test.go",
 			TestFunction:    "TestFirst",
 		}
 		r2 := &database.Requirement{
@@ -1316,6 +1325,7 @@ echo 'not ok 2 - test_delete'
 			Status:          database.StatusComplete,
 			Priority:        database.PriorityHigh,
 			Phase:           1,
+			TestModule:      "v_test.go",
 			TestFunction:    "TestSecond",
 		}
 		for _, r := range []*database.Requirement{r1, r2} {
@@ -1326,6 +1336,10 @@ echo 'not ok 2 - test_delete'
 
 		dbPath := filepath.Join(rtmxDir, "database.csv")
 		if err := db.Save(dbPath); err != nil {
+			t.Fatal(err)
+		}
+		// The cited module must exist: COMPLETE needs a resolving reference (REQ-MONO-072k).
+		if err := os.WriteFile(filepath.Join(tmpDir, "v_test.go"), []byte("package v\n\nfunc TestFirst(t *testing.T) {}\n\nfunc TestSecond(t *testing.T) {}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 

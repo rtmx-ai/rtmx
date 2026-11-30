@@ -51,16 +51,34 @@ func TestStatusStalenessWarning(t *testing.T) {
 	})
 
 	t.Run("meta_behind_head_returns_warning", func(t *testing.T) {
-		dir := t.TempDir()
-		head := getGitHEAD()
-		if head == "" {
-			t.Skip("not in a git repo")
+		// Hermetic: build a two-commit repo instead of depending on the
+		// checkout's history (broker snapshots carry no history).
+		repo := t.TempDir()
+		for _, args := range [][]string{
+			{"init", "-q"},
+			{"-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "one"},
+			{"-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "two"},
+		} {
+			c := exec.Command("git", args...)
+			c.Dir = repo
+			if out, err := c.CombinedOutput(); err != nil {
+				t.Skipf("git %v unavailable: %v\n%s", args, err, out)
+			}
 		}
+		old, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chdir(repo); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chdir(old) })
 
+		dir := t.TempDir()
 		// Write meta pointing to a parent commit
 		parentSHA := getParentCommit()
 		if parentSHA == "" {
-			t.Skip("no parent commit available")
+			t.Fatal("hermetic repo has no parent commit")
 		}
 
 		meta := VerifyMeta{

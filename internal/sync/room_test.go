@@ -56,8 +56,20 @@ func TestSyncClientRoundTrip(t *testing.T) {
 		t.Fatalf("Publish: %v", err)
 	}
 
-	reader := dial(t, url)
-	snapshot := reader.Snapshot()
+	// Publish returns once the update is sent, not once the server has applied it,
+	// so a reader that dials at once can sync before it lands (seen on slow
+	// Windows runners). A reader that joins after convergence sees it.
+	var snapshot []RequirementUpdate
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		reader := dial(t, url)
+		snapshot = reader.Snapshot()
+		if len(snapshot) == 1 || time.Now().After(deadline) {
+			break
+		}
+		_ = reader.Close()
+		time.Sleep(50 * time.Millisecond)
+	}
 	if len(snapshot) != 1 {
 		t.Fatalf("expected 1 requirement in the room, got %d", len(snapshot))
 	}

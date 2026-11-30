@@ -1,0 +1,6 @@
+{
+  "release": "2.0.4",
+  "captured_from": "the release's own verify daemon, run unprivileged on a private socket",
+  "public_key": "QKsqil90/ujUyHPT5QPwVPqRxgEkDjwJPNsfpGZHBjU=",
+  "note": "request.json is the request that release's client marshals; response.json and record.json are the daemon's real answer. The key is derived from a public label and signs nothing real."
+}

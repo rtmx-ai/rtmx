@@ -1,0 +1,5 @@
+# Fixtures and captures are compared byte for byte (REQ-MONO-075d/g). Checkout
+# must not rewrite their line endings, or the Windows runners see "drift" that
+# is only CRLF.
+internal/broker/testdata/** -text
+docs/contracts/** -text

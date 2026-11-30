@@ -1,0 +1,9 @@
+{
+  "requirement_id": "REQ-PLUGIN-055",
+  "commit_sha": "b71d8bace7c472dd0565f1cb6ea17241647e8584",
+  "command": "go test -count=1 ./...",
+  "output_hash": "859ea078d70a1b58050e4d7ed2f11311c052baa82d0032bb93e4573f59cb27e4",
+  "signature": "S0lX/IE3fh7nMgiWUFiDJlLgggr1Z79eCAJLyUgu2IZ50N1k/BqaubqCWs8Pd80NPCo2T/9GY7fy+Q8ZkzYzBQ==",
+  "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+  "project_dir": "rtmx"
+}

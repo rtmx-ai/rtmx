@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "ok": true,
+  "supported_versions": [
+    0,
+    1
+  ],
+  "daemon": {
+    "version": "2.1.0",
+    "mode": "registry+catalog"
+  }
+}

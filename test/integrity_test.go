@@ -1,12 +1,13 @@
 package test
 
 import (
-	"encoding/csv"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/rtmx-ai/rtmx/internal/database"
+	"github.com/rtmx-ai/rtmx/internal/refs"
 	"github.com/rtmx-ai/rtmx/pkg/rtmx"
 )
 
@@ -82,83 +83,57 @@ func TestIntegrityFramework(t *testing.T) {
 	})
 }
 
-// TestStaleTestReferences validates that all test_module and test_function
-// fields in the RTM database reference files and functions that actually
-// exist in the codebase. Prevents silent verify skips from stale references.
+// TestStaleTestReferences validates that test_module and test_function
+// references are resolved, not merely present: files must exist and functions
+// must be defined, checked with the same resolver `rtmx health` uses.
 // REQ-INT-004: Stale test reference lint
 func TestStaleTestReferences(t *testing.T) {
 	rtmx.Req(t, "REQ-INT-004")
 
-	wd, _ := os.Getwd()
-	projectRoot := filepath.Dir(wd)
-	if _, err := os.Stat(filepath.Join(projectRoot, "cmd/rtmx")); err != nil {
-		projectRoot = wd
-	}
-
-	dbPath := filepath.Join(projectRoot, ".rtmx", "database.csv")
-	f, err := os.Open(dbPath)
-	if err != nil {
-		t.Fatalf("failed to read database: %v", err)
-	}
-	defer func() { _ = f.Close() }()
-
-	// Parse as proper CSV so quoted fields containing commas (e.g. a
-	// target_value listing items) do not shift column alignment.
-	reader := csv.NewReader(f)
-	reader.FieldsPerRecord = -1
-	records, err := reader.ReadAll()
-	if err != nil {
-		t.Fatalf("failed to parse database CSV: %v", err)
-	}
-	if len(records) < 2 {
-		t.Fatal("database has no data rows")
-	}
-
-	// Parse header to find column indices
-	colIdx := map[string]int{}
-	for i, col := range records[0] {
-		colIdx[col] = i
-	}
-
-	moduleIdx := colIdx["test_module"]
-	reqIdx := colIdx["req_id"]
-	statusIdx := colIdx["status"]
-
-	var staleModules []string
-
-	for _, fields := range records[1:] {
-		if len(fields) <= moduleIdx {
-			continue
+	// Fixture project: the guarantee every user's database gets, independent
+	// of rtmx's own repository.
+	t.Run("fixture_project_stale_references_are_found", func(t *testing.T) {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "ok_test.go"), []byte("package a\n\nfunc TestOK(t *testing.T) {}\n"), 0o644); err != nil {
+			t.Fatal(err)
 		}
-
-		reqID := fields[reqIdx]
-		testModule := fields[moduleIdx]
-		status := fields[statusIdx]
-
-		// MISSING requirements may have aspirational test paths --
-		// only lint COMPLETE and PARTIAL requirements where the path
-		// should actually exist.
-		if status == "MISSING" || status == "NOT_STARTED" {
-			continue
+		db := database.NewDatabase()
+		add := func(id string, st database.Status, mod, fn string) {
+			if err := db.Add(&database.Requirement{ReqID: id, Status: st, TestModule: mod, TestFunction: fn}); err != nil {
+				t.Fatal(err)
+			}
 		}
+		add("REQ-F-1", database.StatusComplete, "ok_test.go", "TestOK")
+		add("REQ-F-2", database.StatusComplete, "gone_test.go", "TestOK")
+		add("REQ-F-3", database.StatusComplete, "ok_test.go", "TestRenamedAway")
+		add("REQ-F-4", database.StatusMissing, "future_test.go", "TestLater")
 
-		if testModule == "" {
-			continue
+		sum := refs.Resolver{Root: root}.Summarize(db)
+		if sum.Resolved != 1 || sum.FileMissing != 1 || sum.FunctionMissing != 1 || sum.Planned != 1 {
+			t.Fatalf("summary = %+v, want 1 resolved, 1 file_missing, 1 function_missing, 1 planned", sum)
 		}
+	})
 
-		// Skip non-file references (glob patterns, directories without extension)
-		if strings.Contains(testModule, "*") {
-			continue
+	// rtmx's own database: no COMPLETE row may point at a file or function
+	// that does not exist.
+	t.Run("own_database_has_no_stale_complete_rows", func(t *testing.T) {
+		wd, _ := os.Getwd()
+		projectRoot := filepath.Dir(wd)
+		if _, err := os.Stat(filepath.Join(projectRoot, "cmd/rtmx")); err != nil {
+			projectRoot = wd
 		}
-
-		modulePath := filepath.Join(projectRoot, testModule)
-		if _, err := os.Stat(modulePath); err != nil {
-			staleModules = append(staleModules, reqID+": "+testModule)
+		db, err := database.Load(filepath.Join(projectRoot, ".rtmx", "database.csv"))
+		if err != nil {
+			t.Fatalf("failed to load database: %v", err)
 		}
-	}
-
-	if len(staleModules) > 0 {
-		t.Errorf("found %d stale test_module paths in COMPLETE/PARTIAL requirements:\n  %s",
-			len(staleModules), strings.Join(staleModules, "\n  "))
-	}
+		var stale []string
+		for _, f := range (refs.Resolver{Root: projectRoot}).Summarize(db).Findings {
+			if f.Status == database.StatusComplete && (f.Class == refs.ClassFileMissing || f.Class == refs.ClassFunctionMissing) {
+				stale = append(stale, f.ReqID+" -> "+f.Module+"::"+f.Function+" ("+f.Detail+")")
+			}
+		}
+		if len(stale) > 0 {
+			t.Errorf("%d COMPLETE requirements reference tests that do not exist:\n  %s", len(stale), strings.Join(stale, "\n  "))
+		}
+	})
 }
