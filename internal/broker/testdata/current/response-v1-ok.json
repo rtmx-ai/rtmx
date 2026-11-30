@@ -1,0 +1,27 @@
+{
+  "v": 1,
+  "ok": true,
+  "attestation": {
+    "requirement_id": "REQ-MONO-075a",
+    "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+    "command": "go test ./...",
+    "output_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "signature": "AAAA",
+    "repo_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "project_dir": "rtmx",
+    "schema": "rtmx.attestation/v1"
+  },
+  "attestations": [
+    {
+      "requirement_id": "REQ-MONO-075a",
+      "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+      "command": "go test ./...",
+      "output_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "signature": "AAAA",
+      "repo_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "project_dir": "rtmx",
+      "schema": "rtmx.attestation/v1"
+    }
+  ],
+  "output": "b2sK"
+}

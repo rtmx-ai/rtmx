@@ -470,6 +470,14 @@ func (s *Server) handleToolsCall(params json.RawMessage) (interface{}, *rpcError
 
 	filter := parseFilter(call.Arguments)
 
+	// REQ-MONO-072i: read-only tools see effective status. In required mode a
+	// COMPLETE row without a valid verifier attestation is not COMPLETE. Never
+	// applied to tools that save the database.
+	if attestationReadTools[call.Name] {
+		s.applyReferenceView(db) // REQ-MONO-072c
+		s.applyAttestationView(db)
+	}
+
 	switch call.Name {
 	case "status":
 		data = s.toolStatus(db, filter)
@@ -1067,6 +1075,12 @@ type verifyItem struct {
 	Bindings   []bindingView `json:"test_bindings,omitempty"`
 	ACGapCount int           `json:"ac_gap_count,omitempty"`
 	Gaps       []acGap       `json:"gaps,omitempty"`
+	// AttestationRequired is set when the test passed but COMPLETE needs a
+	// broker attestation, which only `rtmx verify --update` can obtain.
+	AttestationRequired bool `json:"attestation_required,omitempty"`
+	// ReferenceRefused is set when the test passed but COMPLETE was refused
+	// because the row's test reference does not resolve (REQ-MONO-072d).
+	ReferenceRefused string `json:"reference_refused,omitempty"`
 }
 
 // verifyResult is the JSON output for the verify tool.
@@ -1117,7 +1131,22 @@ func (s *Server) toolVerify(db *database.Database, command string) interface{} {
 
 				prevStatus := req.Status
 				if tr.passed {
-					req.Status = database.StatusComplete
+					// Required mode: COMPLETE is minted only by `rtmx verify`
+					// through the broker (REQ-MONO-072i); MCP never writes it.
+					if s.attestationRequired() {
+						if req.Status == database.StatusMissing || req.Status == database.StatusNotStarted {
+							req.Status = database.StatusPartial
+						}
+						item.AttestationRequired = true
+					} else if err := s.referenceResolver().Refuse(req, false); err != nil {
+						// REQ-MONO-072d: never COMPLETE on an unresolved reference.
+						if req.Status == database.StatusMissing || req.Status == database.StatusNotStarted {
+							req.Status = database.StatusPartial
+						}
+						item.ReferenceRefused = err.Error()
+					} else {
+						req.Status = database.StatusComplete
+					}
 				} else if tr.failed && req.Status == database.StatusComplete {
 					req.Status = database.StatusPartial
 				}
@@ -1283,7 +1312,53 @@ func runAndParseTests(command string, workDir string) []testResult {
 
 // findMatchingTest finds a test result matching a database test_function,
 // supporting suffix matching at path separator boundaries.
+//
+// A test_function of the form A|B names several tests (REQ-MONO-072d); it
+// matches the way `rtmx verify` treats lists: any failure fails the row, and
+// the row passes only when every named test ran and passed. Some tests not
+// having run (and none failing) yields no result, so nothing is promoted.
 func findMatchingTest(results []testResult, testFunc string) *testResult {
+	if !strings.Contains(testFunc, "|") {
+		return findOneTest(results, testFunc)
+	}
+	names := 0
+	found := 0
+	failed := false
+	var first *testResult
+	for _, name := range strings.Split(testFunc, "|") {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		names++
+		tr := findOneTest(results, name)
+		if tr == nil {
+			continue
+		}
+		if first == nil {
+			first = tr
+		}
+		switch {
+		case tr.failed:
+			found++
+			failed = true
+		case tr.passed:
+			found++
+		}
+		// A skipped test (neither passed nor failed) counts as not run.
+	}
+	switch {
+	case names == 0 || found == 0:
+		return nil
+	case failed:
+		return &testResult{pkg: first.pkg, name: testFunc, failed: true}
+	case found < names:
+		return nil
+	}
+	return &testResult{pkg: first.pkg, name: testFunc, passed: true}
+}
+
+func findOneTest(results []testResult, testFunc string) *testResult {
 	for i := range results {
 		name := results[i].name
 		if name == testFunc {
@@ -1558,6 +1633,13 @@ func (s *Server) toolSetStatus(db *database.Database, args map[string]interface{
 		return errorResult(err.Error()), nil
 	}
 	if status == database.StatusComplete {
+		// REQ-MONO-072d: when the reference is the problem, say so exactly as
+		// verify does.
+		if req := db.Get(reqID); req != nil {
+			if err := s.referenceResolver().Refuse(req, false); err != nil {
+				return errorResult(fmt.Sprintf("%s: cannot record COMPLETE: %v", reqID, err)), nil
+			}
+		}
 		return errorResult("set_status cannot set COMPLETE; completion comes from verify (tests decide closure)"), nil
 	}
 

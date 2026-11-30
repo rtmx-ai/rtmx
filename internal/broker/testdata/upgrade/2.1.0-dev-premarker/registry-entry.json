@@ -1,0 +1,8 @@
+{
+  "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+  "command": [
+    "sh",
+    "-c",
+    "cd rtmx \u0026\u0026 export HOME=/var/lib/rtmx GOCACHE=/var/lib/rtmx/gocache GOPATH=/var/lib/rtmx/gopath GOFLAGS=-buildvcs=false \u0026\u0026 exec /usr/local/bin/go test -count=1 ./..."
+  ]
+}

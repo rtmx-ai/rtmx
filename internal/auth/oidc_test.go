@@ -670,7 +670,7 @@ func TestCallbackHandlerSuccess(t *testing.T) {
 	if w.Code != 200 {
 		t.Errorf("unexpected status: %d", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "Successful") {
+	if !strings.Contains(w.Body.String(), "successful") {
 		t.Errorf("unexpected body: %s", w.Body.String())
 	}
 }

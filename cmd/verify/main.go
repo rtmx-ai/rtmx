@@ -16,27 +16,47 @@ import (
 
 func main() {
 	var (
-		socket  = flag.String("socket", broker.DefaultBrokerSocket(), "unix socket path")
-		key     = flag.String("key", broker.DefaultPackagePaths().KeyPath, "ed25519 private key path")
-		workdir = flag.String("workdir", "/var/lib/rtmx/work", "git workdir the broker checks out into")
+		socket   = flag.String("socket", broker.DefaultBrokerSocket(), "unix socket path")
+		key      = flag.String("key", broker.DefaultPackagePaths().KeyPath, "ed25519 private key path")
+		workdir  = flag.String("workdir", "/var/lib/rtmx/work", "directory for per-run snapshots")
+		registry = flag.String("registry", "", "admin-owned directory of per-project verification commands (registry mode)")
+		catalog  = flag.String("catalog", "", "admin-owned directory of default runners for projects with no registry entry (registry mode only)")
+		regOnly  = flag.Bool("registry-only", false, "disable the catalog: only registered projects verify")
+		runner   = flag.String("runner-user", "", "unprivileged account that executes repository code; the daemon must run as root to drop to it")
+		unsafe   = flag.Bool("unsafe-same-user-runner", false, "run repository code as the key owner (it can read the signing key); single-user machines only")
 	)
 	var command multiFlag
-	flag.Var(&command, "command", "broker-owned test argv (repeatable; default: go test ./... -count=1)")
+	flag.Var(&command, "command", "fixed broker-owned test argv for every repo (repeatable; fleet pin; excludes --registry)")
 	flag.Parse()
 
 	cmd := []string(command)
-	if len(cmd) == 0 {
-		cmd = []string{"go", "test", "./...", "-count=1"}
+	if *registry != "" && len(cmd) > 0 {
+		fmt.Fprintln(os.Stderr, "verify: --registry and --command are mutually exclusive")
+		os.Exit(2)
+	}
+	if *registry == "" && (*catalog != "" || *regOnly) {
+		fmt.Fprintln(os.Stderr, "verify: --catalog and --registry-only need --registry")
+		os.Exit(2)
+	}
+	if *registry == "" && len(cmd) == 0 {
+		fmt.Fprintln(os.Stderr, "verify: pass --registry <dir> (per-project commands) or --command (fixed fleet command)")
+		os.Exit(2)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	err := broker.Serve(ctx, broker.ServeConfig{
-		SocketPath: *socket,
-		KeyPath:    *key,
-		WorkDir:    *workdir,
-		Command:    cmd,
+		SocketPath:   *socket,
+		KeyPath:      *key,
+		WorkDir:      *workdir,
+		Command:      cmd,
+		RegistryDir:  *registry,
+		CatalogDir:   *catalog,
+		RegistryOnly: *regOnly,
+
+		RunnerUser:          *runner,
+		AllowSameUserRunner: *unsafe,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "verify: %v\n", err)

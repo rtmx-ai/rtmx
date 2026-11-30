@@ -12,6 +12,7 @@ import (
 	"github.com/rtmx-ai/rtmx/internal/config"
 	"github.com/rtmx-ai/rtmx/internal/database"
 	"github.com/rtmx-ai/rtmx/internal/output"
+	"github.com/rtmx-ai/rtmx/internal/refs"
 	"github.com/spf13/cobra"
 )
 
@@ -86,11 +87,26 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	// Anchor on the project root so the answer does not depend on the directory
+	// status is run from (REQ-MONO-072a).
+	root := config.ProjectRoot(cwd)
+
 	// Load database
-	dbPath := cfg.DatabasePath(cwd)
+	dbPath := cfg.DatabasePath(root)
 	db, err := database.Load(dbPath)
 	if err != nil {
 		return fmt.Errorf("failed to load database: %w", err)
+	}
+
+	// A COMPLETE row whose test reference does not resolve is not COMPLETE
+	// (REQ-MONO-072c). In-memory only; never written back.
+	refRep := applyReferenceView(root, db)
+
+	// Evaluate verifier attestations (REQ-MONO-072i). Required mode counts an
+	// unattested COMPLETE row as PARTIAL; this view is never written back.
+	attRep, err := applyAttestationView(cfg, root, dbPath, db)
+	if err != nil {
+		return err
 	}
 
 	// Apply version filter if specified
@@ -105,7 +121,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 
 	// JSON output mode
 	if statusJSON {
-		return displayStatusJSON(cmd, db, cfg)
+		return displayStatusJSON(cmd, db, cfg, attRep, refRep)
 	}
 
 	// Display status based on verbosity
@@ -127,6 +143,9 @@ func runStatus(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+
+	printReferenceSummary(cmd, refRep)
+	printAttestationSummary(cmd, attRep)
 
 	// Check fail-under threshold
 	if statusFailUnder > 0 {
@@ -158,18 +177,35 @@ type statusJSONCategory struct {
 
 // statusJSONOutput represents the full JSON output structure.
 type statusJSONOutput struct {
-	Total           int                  `json:"total"`
-	Complete        int                  `json:"complete"`
-	Partial         int                  `json:"partial"`
-	Missing         int                  `json:"missing"`
-	CompletionPct   float64              `json:"completion_pct"`
-	Phases          []statusJSONPhase    `json:"phases"`
-	Categories      []statusJSONCategory `json:"categories"`
-	FailUnder       *float64             `json:"fail_under,omitempty"`
-	ThresholdPassed *bool                `json:"threshold_passed,omitempty"`
+	Total           int                    `json:"total"`
+	Complete        int                    `json:"complete"`
+	Partial         int                    `json:"partial"`
+	Missing         int                    `json:"missing"`
+	CompletionPct   float64                `json:"completion_pct"`
+	Phases          []statusJSONPhase      `json:"phases"`
+	Categories      []statusJSONCategory   `json:"categories"`
+	Attestation     *statusJSONAttestation `json:"attestation,omitempty"`
+	References      *statusJSONReferences  `json:"references,omitempty"`
+	FailUnder       *float64               `json:"fail_under,omitempty"`
+	ThresholdPassed *bool                  `json:"threshold_passed,omitempty"`
 }
 
-func displayStatusJSON(cmd *cobra.Command, db *database.Database, cfg *config.Config) error {
+// statusJSONReferences lists COMPLETE rows excluded for unresolved test
+// references (REQ-MONO-072c).
+type statusJSONReferences struct {
+	Excluded int             `json:"excluded"`
+	Derived  []string        `json:"derived,omitempty"`
+	Rows     []refs.Excluded `json:"rows"`
+}
+
+type statusJSONAttestation struct {
+	Mode       string         `json:"mode"`
+	Attested   int            `json:"attested"`
+	Unattested int            `json:"unattested"`
+	Reasons    map[string]int `json:"reasons,omitempty"`
+}
+
+func displayStatusJSON(cmd *cobra.Command, db *database.Database, cfg *config.Config, att *attestationReport, refRep *referenceReport) error {
 	counts := db.StatusCounts()
 	complete := counts[database.StatusComplete]
 	partial := counts[database.StatusPartial]
@@ -187,6 +223,21 @@ func displayStatusJSON(cmd *cobra.Command, db *database.Database, cfg *config.Co
 		CompletionPct: pct,
 		Phases:        make([]statusJSONPhase, 0),
 		Categories:    make([]statusJSONCategory, 0),
+	}
+	if refRep != nil && (len(refRep.Excluded) > 0 || len(refRep.Derived) > 0) {
+		result.References = &statusJSONReferences{Excluded: len(refRep.Excluded), Derived: refRep.Derived, Rows: refRep.Excluded}
+	}
+	if att != nil {
+		reasons := map[string]int{}
+		for r, n := range att.Summary.ByReason {
+			reasons[string(r)] = n
+		}
+		result.Attestation = &statusJSONAttestation{
+			Mode:       string(att.Mode),
+			Attested:   att.Summary.Attested,
+			Unattested: att.Summary.Unattested,
+			Reasons:    reasons,
+		}
 	}
 
 	// Build phases

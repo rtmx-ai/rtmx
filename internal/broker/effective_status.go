@@ -21,3 +21,13 @@ func EffectiveStatus(csvStatus database.Status, rec *attestation.Record, pub ed2
 	}
 	return database.StatusComplete
 }
+
+// EffectiveStatusWithReference additionally requires that the row's test
+// reference resolves (REQ-MONO-072c). It mirrors rtmx-sync's
+// effective_status(..., reference_resolved=).
+func EffectiveStatusWithReference(csvStatus database.Status, rec *attestation.Record, pub ed25519.PublicKey, referenceResolved bool) database.Status {
+	if csvStatus == database.StatusComplete && !referenceResolved {
+		return database.StatusPartial
+	}
+	return EffectiveStatus(csvStatus, rec, pub)
+}

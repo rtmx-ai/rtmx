@@ -15,6 +15,7 @@ import (
 	"github.com/rtmx-ai/rtmx/internal/database"
 	"github.com/rtmx-ai/rtmx/internal/docmodel/acverify"
 	"github.com/rtmx-ai/rtmx/internal/output"
+	"github.com/rtmx-ai/rtmx/internal/refs"
 	"github.com/rtmx-ai/rtmx/internal/results"
 	"github.com/spf13/cobra"
 )
@@ -30,6 +31,8 @@ var (
 	verifyNoDemote   bool
 	verifyACDocument string
 )
+
+// (verifyAttest is declared in verify_attest.go)
 
 var verifyCmd = &cobra.Command{
 	Use:   "verify [test_path]",
@@ -84,6 +87,8 @@ var (
 func init() {
 	verifyCmd.Flags().BoolVar(&verifyUpdate, "update", false, "update RTM database with results")
 	verifyCmd.Flags().BoolVar(&verifyDryRun, "dry-run", false, "show changes without updating")
+	verifyCmd.Flags().BoolVar(&verifyAllowUnknownRef, "allow-unknown-reference", false, "record COMPLETE for a test reference in a language rtmx cannot check (recorded in the row's notes; never overrides a missing file or function)")
+	verifyCmd.Flags().BoolVar(&verifyAttest, "attest", false, "obtain verifier attestations for newly COMPLETE requirements and back-fill existing COMPLETE rows (may prompt once to enable the broker)")
 	verifyCmd.Flags().BoolVarP(&verifyVerbose, "verbose", "v", false, "verbose output")
 	verifyCmd.Flags().BoolVar(&verifyForce, "force", false, "override fail threshold for this invocation")
 	verifyCmd.Flags().StringVar(&verifyCommand, "command", "", "custom test command (default: go test -json)")
@@ -129,6 +134,8 @@ type VerificationResult struct {
 	PreviousStatus database.Status
 	NewStatus      database.Status
 	Updated        bool
+	// Derived marks a parent row whose status follows its children (REQ-MONO-072n).
+	Derived bool
 }
 
 func runVerify(cmd *cobra.Command, args []string) error {
@@ -186,7 +193,7 @@ func runVerify(cmd *cobra.Command, args []string) error {
 
 	// Run audit diagnostics
 	if verifyAudit {
-		auditResult := runAudit(db, verifyResultsList)
+		auditResult := runAuditAt(config.ProjectRoot(cwd), db, verifyResultsList)
 		printAuditResults(cmd, auditResult)
 	} else {
 		// Even without --audit, warn if there are unmatched references (REQ-VERIFY-006)
@@ -196,6 +203,18 @@ func runVerify(cmd *cobra.Command, args []string) error {
 				output.Color("Warning:", output.Yellow), unmatchedCount)
 		}
 	}
+
+	// REQ-MONO-072i: COMPLETE is written only with a broker attestation. The
+	// phase may downgrade a candidate to PARTIAL (required mode) before the
+	// thresholds and the write below.
+	attestRes, err := runAttestPhase(cmd, cfg, cwd, dbPath, db, verifyResultsList, verifyResults != "")
+	if err != nil {
+		return err
+	}
+
+	// REQ-MONO-072n: parents follow their children, computed from the statuses
+	// this run will write.
+	verifyResultsList = appendParentUpdates(cmd, config.ProjectRoot(cwd), db, verifyResultsList)
 
 	// Update database if requested
 	if verifyUpdate && !verifyDryRun {
@@ -241,7 +260,7 @@ func runVerify(cmd *cobra.Command, args []string) error {
 			for _, r := range verifyResultsList {
 				if r.Updated {
 					// REQ-MONO-069e (rtmx 2.0.0): results file alone cannot set COMPLETE.
-					if err := broker.RefuseCompleteFromResultsAlone(fromResults, r.NewStatus); err != nil {
+					if err := broker.RefuseCompleteFromResultsAlone(fromResults && !r.Derived && !attestRes.attested[r.ReqID], r.NewStatus); err != nil {
 						return err
 					}
 					req := db.Get(r.ReqID)
@@ -284,6 +303,10 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		if _, err := recordVerifyEvidence(cwd, db, verifyResultsList); err != nil {
 			cmd.Printf("%s Failed to write verification evidence: %v\n", output.Color("!", output.Yellow), err)
 		}
+	}
+
+	if verifyAttest && attestRes.backfillFailed {
+		return fmt.Errorf("attestation failed for %d requirement(s); see messages above", len(attestRes.failed))
 	}
 
 	// Return error if any tests failed
@@ -788,34 +811,42 @@ func mapTestsToRequirements(db *database.Database, testResults map[string]*TestR
 			continue
 		}
 
-		// Try exact match first (fast path)
-		testFunc := req.TestFunction
-		result := testByFunction[testFunc]
-
-		// Fall back to suffix matching at path separator boundaries
-		if result == nil {
-			for _, r := range allTestResults {
-				if matchTestFunction(r.Test, testFunc) {
-					result = r
-					break
+		// test_function may list several tests separated by `|`; the
+		// requirement is verified only when every named test passed
+		// (REQ-MONO-072h: the resolver accepts the same lists).
+		names := splitTestFunctions(req.TestFunction)
+		found := make([]*TestResult, 0, len(names))
+		for _, testFunc := range names {
+			// Try exact match first (fast path)
+			r := testByFunction[testFunc]
+			// Fall back to suffix matching at path separator boundaries
+			if r == nil {
+				for _, cand := range allTestResults {
+					if matchTestFunction(cand.Test, testFunc) {
+						r = cand
+						break
+					}
 				}
 			}
+			if r != nil {
+				found = append(found, r)
+			}
 		}
-
-		if result == nil {
+		if len(found) == 0 {
 			// No matching test found
 			continue
 		}
+		result := combineTestResults(found, len(names))
 
 		// Determine new status
 		newStatus := determineNewStatus(result, req.Status)
 
 		results = append(results, VerificationResult{
 			ReqID:          req.ReqID,
-			TestsTotal:     1,
-			TestsPassed:    boolToInt(result.Passed),
-			TestsFailed:    boolToInt(result.Failed),
-			TestsSkipped:   boolToInt(result.Skipped),
+			TestsTotal:     len(names),
+			TestsPassed:    countResults(found, func(r *TestResult) bool { return r.Passed }),
+			TestsFailed:    countResults(found, func(r *TestResult) bool { return r.Failed }),
+			TestsSkipped:   len(names) - countResults(found, func(r *TestResult) bool { return r.Passed || r.Failed }),
 			PreviousStatus: req.Status,
 			NewStatus:      newStatus,
 			Updated:        newStatus != req.Status,
@@ -823,6 +854,54 @@ func mapTestsToRequirements(db *database.Database, testResults map[string]*TestR
 	}
 
 	return results
+}
+
+// splitTestFunctions splits a `|`-separated test_function into its names.
+func splitTestFunctions(fn string) []string {
+	var out []string
+	for _, n := range strings.Split(fn, "|") {
+		if n = strings.TrimSpace(n); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func countResults(rs []*TestResult, pred func(*TestResult) bool) int {
+	n := 0
+	for _, r := range rs {
+		if pred(r) {
+			n++
+		}
+	}
+	return n
+}
+
+// combineTestResults folds the results of every named test into one: any
+// failure fails the requirement; it passes only when all `total` named tests
+// ran and passed; anything less is skipped (no promotion).
+func combineTestResults(found []*TestResult, total int) *TestResult {
+	if len(found) == 1 && total == 1 {
+		return found[0]
+	}
+	out := &TestResult{Package: found[0].Package, Test: found[0].Test}
+	passed := 0
+	for _, r := range found {
+		if r.Failed {
+			out.Failed = true
+		}
+		if r.Passed {
+			passed++
+		}
+	}
+	switch {
+	case out.Failed:
+	case passed == total:
+		out.Passed = true
+	default:
+		out.Skipped = true
+	}
+	return out
 }
 
 func determineNewStatus(result *TestResult, currentStatus database.Status) database.Status {
@@ -951,10 +1030,21 @@ type AuditResult struct {
 	StalePaths         []AuditFinding `json:"stale_test_modules"`
 	UnverifiedComplete []AuditFinding `json:"unverified_complete"`
 	EmptyRefs          []AuditFinding `json:"empty_references"`
+	// MissingFunctions are references whose file exists but does not define
+	// the named test function (REQ-MONO-072a).
+	MissingFunctions []AuditFinding `json:"missing_functions"`
 }
 
 // runAudit checks for stale or missing test references in the database.
 func runAudit(db *database.Database, verifyResults []VerificationResult) AuditResult {
+	return runAuditAt(".", db, verifyResults)
+}
+
+// runAuditAt audits references against the project root. Paths are resolved
+// with the shared resolver (project-root based, function-aware); planned
+// references on MISSING/NOT_STARTED rows are not reported as stale.
+func runAuditAt(root string, db *database.Database, verifyResults []VerificationResult) AuditResult {
+	resolver := refs.Resolver{Root: root, Fallbacks: config.WorkspaceRoots(root)}
 	// Build set of req IDs that had a test match in this run
 	matched := make(map[string]bool)
 	for _, r := range verifyResults {
@@ -977,26 +1067,44 @@ func runAudit(db *database.Database, verifyResults []VerificationResult) AuditRe
 			continue
 		}
 
-		// Check 2: Stale test_module path
-		if hasModule {
-			if _, err := os.Stat(req.TestModule); err != nil {
-				result.StalePaths = append(result.StalePaths, AuditFinding{
-					ReqID:  req.ReqID,
-					Kind:   "stale_path",
-					Field:  "test_module",
-					Value:  req.TestModule,
-					Detail: "file does not exist",
-				})
-			}
+		// Check 2: Stale test_module path / undefined function
+		resolved := resolver.Resolve(req)
+		// Planned rows are still listed (verify can never flip them) but are
+		// labeled; they are not health failures.
+		class, detail := resolved.Class, resolved.Detail
+		if class == refs.ClassPlanned {
+			class = resolved.Cause
+			detail += " (planned: row not started)"
+		}
+		switch class {
+		case refs.ClassFileMissing:
+			result.StalePaths = append(result.StalePaths, AuditFinding{
+				ReqID:  req.ReqID,
+				Kind:   "stale_path",
+				Field:  "test_module",
+				Value:  req.TestModule,
+				Detail: detail,
+			})
+		case refs.ClassFunctionMissing:
+			result.MissingFunctions = append(result.MissingFunctions, AuditFinding{
+				ReqID:  req.ReqID,
+				Kind:   "function_missing",
+				Field:  "test_function",
+				Value:  req.TestFunction,
+				Detail: detail + " in " + req.TestModule,
+			})
 		}
 
 		// Check 3: Unmatched test_function (has reference but no test result)
 		if hasFunction && !matched[req.ReqID] {
 			detail := "no matching test result"
 			if hasModule {
-				if _, err := os.Stat(req.TestModule); err != nil {
+				switch resolved.Class {
+				case refs.ClassFileMissing, refs.ClassPlanned:
 					detail = fmt.Sprintf("file missing: %s", req.TestModule)
-				} else {
+				case refs.ClassFunctionMissing:
+					detail = fmt.Sprintf("function not defined in %s", req.TestModule)
+				default:
 					detail = fmt.Sprintf("file exists (%s) but function not matched", req.TestModule)
 				}
 			}
@@ -1063,6 +1171,15 @@ func printAuditResults(cmd *cobra.Command, audit AuditResult) {
 		}
 	}
 
+	if len(audit.MissingFunctions) > 0 {
+		cmd.Println()
+		cmd.Printf("  Test functions not defined (%d):\n", len(audit.MissingFunctions))
+		for _, f := range audit.MissingFunctions {
+			cmd.Printf("    %s  test_function=%s  (%s)\n",
+				output.Color(f.ReqID, output.Cyan), f.Value, f.Detail)
+		}
+	}
+
 	if len(audit.UnverifiedComplete) > 0 {
 		cmd.Println()
 		cmd.Printf("  Unverified COMPLETE requirements (%d):\n", len(audit.UnverifiedComplete))
@@ -1085,14 +1202,14 @@ func printAuditResults(cmd *cobra.Command, audit AuditResult) {
 		}
 	}
 
-	total := len(audit.Unmatched) + len(audit.StalePaths) + len(audit.UnverifiedComplete) + len(audit.EmptyRefs)
+	total := len(audit.Unmatched) + len(audit.StalePaths) + len(audit.MissingFunctions) + len(audit.UnverifiedComplete) + len(audit.EmptyRefs)
 	if total == 0 {
 		cmd.Println()
 		cmd.Printf("  %s No audit findings.\n", output.Color("✓", output.Green))
 	} else {
 		cmd.Println()
-		cmd.Printf("  Summary: %d unmatched, %d stale paths, %d unverified, %d empty\n",
-			len(audit.Unmatched), len(audit.StalePaths),
+		cmd.Printf("  Summary: %d unmatched, %d stale paths, %d undefined functions, %d unverified, %d empty\n",
+			len(audit.Unmatched), len(audit.StalePaths), len(audit.MissingFunctions),
 			len(audit.UnverifiedComplete), len(audit.EmptyRefs))
 	}
 }

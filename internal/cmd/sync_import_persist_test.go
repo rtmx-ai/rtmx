@@ -13,6 +13,7 @@ import (
 
 func TestImportPersistsMappedStatus(t *testing.T) {
 	rtmx.Req(t, "REQ-SYNC-001b")
+	// Updated by REQ-MONO-072l: a closed external issue is a claim, not COMPLETE.
 
 	req := database.NewRequirement("REQ-TEST-001")
 	req.Category = "TEST"
@@ -48,8 +49,8 @@ func TestImportPersistsMappedStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := reloaded.Get("REQ-TEST-001")
-	if got == nil || got.Status != database.StatusComplete {
-		t.Fatalf("status after reload = %#v", got)
+	if got == nil || got.Status != database.StatusMissing {
+		t.Fatalf("status after reload = %#v, want MISSING (external closed is a claim)", got)
 	}
 }
 

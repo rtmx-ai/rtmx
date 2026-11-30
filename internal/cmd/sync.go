@@ -45,6 +45,8 @@ type SyncResult struct {
 	Skipped   []string
 	Conflicts []SyncConflict
 	Errors    []SyncError
+	// Claims lists rows whose external status sync withheld (REQ-MONO-072l).
+	Claims []string
 }
 
 // SyncConflict represents a conflict during sync
@@ -343,17 +345,28 @@ func runImport(adapter adapters.ServiceAdapter, cfg *config.Config, dryRun bool)
 		if reqID, ok := externalIDMap[item.ExternalID]; ok {
 			req := requirements[reqID]
 			newStatus := adapter.MapStatusToRTMX(item.Status)
-			if newStatus != req.Status {
+			target, withheld := syncTarget(req.Status, newStatus)
+			if withheld {
+				// REQ-MONO-072l: an external status sync will not write is a claim.
+				result.Claims = append(result.Claims, reqID)
+				fmt.Printf("  %s~%s %s: external %s recorded as a claim; status stays %s\n",
+					output.Yellow, output.Reset, reqID, newStatus, req.Status)
+				if !dryRun {
+					recordSyncClaim(req, newStatus, adapter.Name())
+					dirty = true
+				}
+			}
+			if target != req.Status {
 				oldStatus := req.Status
 				if dryRun {
-					fmt.Printf("  Would update %s status: %s → %s\n", reqID, oldStatus, newStatus)
+					fmt.Printf("  Would update %s status: %s → %s\n", reqID, oldStatus, target)
 				} else {
-					req.Status = newStatus
+					req.Status = target
 					dirty = true
-					fmt.Printf("  %s↻%s %s: %s → %s\n", output.Blue, output.Reset, reqID, oldStatus, newStatus)
+					fmt.Printf("  %s↻%s %s: %s → %s\n", output.Blue, output.Reset, reqID, oldStatus, target)
 				}
 				result.Updated = append(result.Updated, reqID)
-			} else {
+			} else if !withheld {
 				result.Skipped = append(result.Skipped, item.ExternalID)
 			}
 			continue
@@ -555,7 +568,19 @@ func runBidirectional(adapter adapters.ServiceAdapter, cfg *config.Config, confl
 		}
 		req := requirements[reqID]
 		externalStatus := adapter.MapStatusToRTMX(item.Status)
-		if externalStatus != req.Status {
+		// REQ-MONO-072l: sync applies only the target status; a withheld external
+		// status is a claim, not a change.
+		target, withheld := syncTarget(req.Status, externalStatus)
+		if withheld {
+			result.Claims = append(result.Claims, reqID)
+			fmt.Printf("  %s~%s %s: external %s recorded as a claim; status stays %s\n",
+				output.Yellow, output.Reset, reqID, externalStatus, req.Status)
+			if !dryRun {
+				recordSyncClaim(req, externalStatus, adapter.Name())
+				dirty = true
+			}
+		}
+		if externalStatus != req.Status && (conflictRes == "prefer-local" || target != req.Status) {
 			switch conflictRes {
 			case "prefer-local":
 				if dryRun {
@@ -574,9 +599,9 @@ func runBidirectional(adapter adapters.ServiceAdapter, cfg *config.Config, confl
 				if dryRun {
 					fmt.Printf("  Would update %s: %s → %s\n", reqID, old, externalStatus)
 				} else {
-					req.Status = externalStatus
+					req.Status = target
 					dirty = true
-					fmt.Printf("  %s↻%s %s: Remote wins (%s)\n", output.Blue, output.Reset, reqID, externalStatus)
+					fmt.Printf("  %s↻%s %s: Remote wins (%s)\n", output.Blue, output.Reset, reqID, target)
 					if !checkpoint() {
 						return result
 					}
@@ -585,10 +610,10 @@ func runBidirectional(adapter adapters.ServiceAdapter, cfg *config.Config, confl
 
 			default:
 				fmt.Printf("  %s?%s Conflict: %s (local=%s, remote=%s)\n",
-					output.Yellow, output.Reset, reqID, req.Status, externalStatus)
+					output.Yellow, output.Reset, reqID, req.Status, target)
 				result.Conflicts = append(result.Conflicts, SyncConflict{
 					ID:     reqID,
-					Reason: fmt.Sprintf("Status conflict: %s vs %s", req.Status, externalStatus),
+					Reason: fmt.Sprintf("Status conflict: %s vs %s", req.Status, target),
 				})
 			}
 		} else {

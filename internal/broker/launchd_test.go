@@ -8,7 +8,9 @@ import (
 	"testing"
 )
 
-func TestMacOSLaunchdDaemonRunsAsDedicatedVerifierUser(t *testing.T) {
+// The daemon is a LaunchDaemon (system domain). Its account model was revised by
+// REQ-MONO-076b: root signer, unprivileged runner (see systemd_test.go).
+func TestMacOSLaunchdDaemonIsASystemLaunchDaemon(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-069b")
 
 	path := filepath.Join("..", "..", "packaging", "launchd", "com.rtmx.verify.plist")
@@ -17,8 +19,8 @@ func TestMacOSLaunchdDaemonRunsAsDedicatedVerifierUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := string(raw)
-	if !strings.Contains(body, "<key>UserName</key>") || !strings.Contains(body, "<string>rtmx-verify</string>") {
-		t.Fatalf("plist missing UserName rtmx-verify:\n%s", body)
+	if !strings.Contains(body, "<key>RunAtLoad</key>") {
+		t.Fatalf("plist must start at load:\n%s", body)
 	}
 	if strings.Contains(body, "LaunchAgents") {
 		t.Fatal("must be a LaunchDaemon, not a LaunchAgent")
@@ -46,6 +48,6 @@ func TestMacOSVerifierKeyNotReadableByDeveloper(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(plist), "/var/lib/rtmx/verify.key") {
-		t.Fatal("plist must name the private key path under the verifier account")
+		t.Fatal("plist must name the private key path for the root-owned daemon")
 	}
 }

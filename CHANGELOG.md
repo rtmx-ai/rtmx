@@ -3,6 +3,277 @@
 All notable changes to RTMX are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.1.0] - 2026-11-29
+
+### Known issues
+
+- **The broker isolation design has had no independent human review (REQ-MONO-076).**
+  It was shipped on the project owner's decision after a self-review
+  (`system/features/broker-registration/SECURITY-REVIEW.md`) and a proof against the
+  installed daemon. Daemons from before 2.1.0 run repository test code as the account
+  that owns the signing key, so code under test can read the key; `rtmx broker status`
+  warns about them and `sudo rtmx broker upgrade` replaces them. Windows is not
+  covered (the daemon there needs `--unsafe-same-user-runner`).
+
+### Upgrade notes
+
+- Run `sudo rtmx broker upgrade` after installing 2.1.0. It creates the `rtmx-runner`
+  account, takes ownership of the key and runtime directories for root, rewrites the
+  service unit (the daemon now runs as root and drops to the runner for repository
+  code), and copies the detected Go installation to `/opt/rtmx/toolchain/go`.
+- The daemon refuses developer-writable tools. Registry entries written by older
+  versions that name a tool under a user-owned prefix (for example
+  `/usr/local/bin/go` on Intel Homebrew) or that rely on `HOME` or cache paths under
+  `/var/lib/rtmx` stop working; re-register them (`rtmx broker register --subdir <dir>`
+  or `--workspace`), or delete the entry and let the default-runner catalog match.
+- Only Go has a provisioned, root-owned toolchain. Python and Node projects cannot be
+  verified through the isolated daemon until their toolchains are provisioned the
+  same way.
+- `rtmx broker register` for a monorepo no longer overwrites other projects: entries
+  are per project directory (REQ-MONO-073c).
+
+### Added
+
+- **Runner isolation (REQ-MONO-076, in progress)**
+  - The daemon now runs as root, owns the signing key, and executes everything
+    repository-controlled (unpacking the submitted snapshot, then the test command)
+    as an unprivileged runner account (`--runner-user`, default `rtmx-runner`) with no
+    supplementary groups. Test code can no longer read the signing key.
+  - The daemon refuses to start without a runner account unless
+    `--unsafe-same-user-runner` is passed; the unsafe configuration is never the
+    default. `rtmx broker status` shows `isolation` and warns when a daemon does not
+    isolate test code (including daemons that predate the field).
+  - Each run gets its own state (snapshot, HOME, caches, temp), removed afterwards;
+    runs are serialized. The shared `work/.runner` directory is gone.
+  - The daemon executes only tools it can trust: the file, every ancestor, and every
+    symlink must be root-owned and not group- or world-writable; a developer-writable
+    PATH entry is skipped, not trusted. Registry and catalog paths get the same check.
+    `rtmx broker install` copies the detected Go installation to a root-owned
+    `/opt/rtmx/toolchain/go` (`--go-root` to choose).
+  - Installing or upgrading takes ownership of the key and runtime directories for
+    root and creates the runner account. Cold per-run caches make runs slower than
+    the shared cache did.
+  - Not covered: Windows (requires the explicit opt-out); concurrency (one run at a
+    time); a human review of this design is still required before release.
+
+- **Versioned broker protocol and records (REQ-MONO-075)**
+  - The broker socket protocol is versioned: requests and responses carry an
+    integer `v`, a missing `v` is v0 (today's behavior, unchanged), and the
+    daemon answers a version it does not list with `unsupported_version` plus
+    its supported list. The client retries once at the highest shared version,
+    or fails naming both lists. Malformed or wrong-typed requests are refused
+    with `bad_request` and never stop the daemon.
+  - `system/contracts/broker-wire-v1.json` defines the wire shape; the client's
+    real request bytes and the daemon's real response bytes are validated
+    against it, with field sets compared in both directions.
+  - New attestation records carry `schema: rtmx.attestation/v1` inside the
+    signed payload. Existing records verify unchanged as v0; adding, stripping,
+    or editing the marker invalidates the signature; an unknown newer schema is
+    refused (`unsupported_schema`). The evaluator reports each record's schema
+    version.
+  - Registry and catalog entries carry a schema marker (`rtmx.registry/v1`,
+    `rtmx.catalog/v1`). Entries without one load unchanged as v0; an entry from a
+    newer schema is refused with the daemon version and the upgrade remedy.
+  - The daemon answers a `hello` request with its build version, supported wire
+    versions, and mode. `rtmx broker status` shows them (no elevation); `rtmx
+    verify` and `rtmx broker install` warn when the daemon is older or newer and
+    name `rtmx broker upgrade` (new alias: `rtmx broker repair`). The release
+    stamps the daemon's version at link time.
+  - Release gate: fixtures captured from the real 2.0.4 daemon (request,
+    response, signed record) and from pre-marker registry and catalog entries
+    must keep working, and the bytes every current writer produces are pinned, so
+    changing a wire message, record, or entry writer fails the build until the
+    change is acknowledged and the outgoing release is captured
+    (`scripts/capture-upgrade-fixtures.py`).
+  - Records written by this version carry the new signed field; an rtmx older
+    than 2.1 cannot verify them (it reports a bad signature). Upgrade readers
+    before re-attesting. Records already committed keep working everywhere.
+
+- **Broker registration without a prompt per repository (REQ-MONO-073)**
+  - The broker resolves a project's command from the admin-owned registry, then
+    from an admin-owned default-runner catalog (`/etc/rtmx/catalog.d`, installed
+    with the broker; Go first), else fails closed. The repository can influence
+    only *which* fixed entry matches (by files that exist), never the argv or
+    environment, so REQ-MONO-071j holds. `verify --registry-only` turns the
+    catalog off for fleets that want strict pinning.
+  - Registry entries and attestations carry a project directory, so one
+    repository identity can hold several projects (a monorepo). Entries without a
+    directory still mean the repository root.
+  - `rtmx broker register --subdir <dir>` and `--workspace` (plan printed first,
+    one elevation for every `rtmx.workspace.projects` entry; undetectable
+    projects are listed, not guessed). Registering from inside a subdirectory
+    scopes the entry to it.
+  - The runner environment is built by the broker (PATH, HOME and caches under
+    `<workdir>/.runner`); nothing from the client reaches it, and no `sh -c`
+    wrapper is needed.
+  - `rtmx broker status` reports, without elevation, whether the current project
+    resolves through a registry entry, a catalog entry, or nothing.
+  - The evaluator cross-checks the attested command and project directory
+    against the registry entry, else the catalog entry (`wrong_project` reason).
+- **Contract conformance gate (REQ-MONO-075d)** — `verification-attestation-v1.json`
+  now lists `repo_id` and `project_dir`. A strict test validates real emitted and
+  committed records against the published schema, compares field sets in both
+  directions, and fails on drift either way.
+
+- **Verifier attestations are enforced, not just signed (REQ-MONO-072i)** — in
+  2.0.x the broker could not verify any project (its work directory was never
+  populated, no public key was published) and `rtmx verify --update` wrote
+  COMPLETE without it. 2.1 wires the moat into the shipped binaries:
+  - `rtmx verify --update` obtains a broker attestation for each newly COMPLETE
+    requirement (one test run, one signature per requirement) and stores it in
+    `<rtm dir>/attestations/`. The broker receives the committed snapshot as a
+    git pack, so no file access is shared with the developer account. Uncommitted
+    changes to tracked files block attestation.
+  - `rtmx verify --attest` back-fills attestations for existing COMPLETE rows
+    (migration from 2.0.x).
+  - `rtmx broker register [-- command]` records a repository (identified by its
+    root commit) and the test command the broker runs, in the administrator-owned
+    registry. The broker never executes a command taken from the repository.
+  - `rtmx broker status` reports reachability, public key and registration.
+  - The daemon publishes its public key at startup (`verify.pub`), which fixes
+    existing installs on the next reload.
+  - `verify.attestation: advisory | required` in `rtmx.yaml`. Default `advisory`
+    (2.1): nothing is hidden, `status`/`health` report how many COMPLETE rows
+    have no valid attestation and why. `required`: unattested COMPLETE rows count
+    as PARTIAL in `status`, `health` and MCP reads. In both modes `verify --results`
+    writes COMPLETE only for requirements it could attest; in `required` mode the
+    MCP `verify` tool never writes COMPLETE.
+  - `RTMX_VERIFIER_PUBKEY`, `RTMX_VERIFIER_REGISTRY`, `RTMX_VERIFIER_SOCKET`
+    override locations (CI machines need only the public key).
+  - `rtmx health` resolves test references instead of counting strings
+    (REQ-MONO-072a/b). New `test_references` check: a COMPLETE row whose
+    `test_module` does not exist or whose `test_function` is not defined is a
+    blocking failure; in-progress rows warn; rows for not-yet-built work are
+    reported as `planned`; unsupported languages are `unknown`, never "resolved".
+    `test_coverage` now reports the share of rows with a *resolved* test, with
+    declared, resolved and planned counts, and no longer passes on declared
+    references alone. Languages: Go, Python, TypeScript/JavaScript, Rust, Java/Kotlin,
+    Gherkin. `--json` carries counts and the offending row IDs under
+    `stats.references` and the check details.
+  - References resolve against the project root (the directory of the RTMX
+    config), not the working directory, so `health` gives the same answer from a
+    subdirectory.
+  - `rtmx verify --audit` uses the same resolver: it now reports test functions
+    that are not defined in an existing file and labels planned rows.
+  - Status is derived from verifiable evidence for closure. A COMPLETE row counts
+    only when its test reference resolves to an existing test. A row with no test
+    reference, or with a reference in a language rtmx cannot check and no recorded
+    override, is shown as PARTIAL (REQ-MONO-072k). `rtmx verify`, MCP `verify` and
+    `set_status` refuse to record COMPLETE in those cases. `health` warns about the
+    COMPLETE rows that are excluded, so health and status agree.
+  - `rtmx sync` never writes COMPLETE and never changes a COMPLETE row. An external
+    closed issue is kept as an `external_claim:` note and does not change status.
+    This applies to import, bidirectional sync and `--prefer-remote`
+    (REQ-MONO-072l).
+  - `rtmx status` and the MCP read tools do not count a COMPLETE row whose test
+    reference does not resolve: it is reported as PARTIAL with reason
+    `stale_test_reference`. `status` prints the excluded count and rows;
+    `status --json` adds `references.{excluded,rows[]}` with class and detail.
+    This applies in every attestation mode and is computed in memory (the CSV is
+    never rewritten). `health` is unchanged and still reports the rows as
+    blocking. `status` now resolves the database from the project root, so it
+    works from a subdirectory.
+  - `rtmx verify --update`/`--attest` and the MCP `verify` tool refuse to record
+    COMPLETE (and never submit to the broker) for a requirement whose test
+    reference names a missing file or an undefined function; the row is recorded
+    PARTIAL and the message names the problem and `rtmx audit refs --fix`. MCP
+    `set_status` gives the same error when asked for COMPLETE. A reference in a
+    language rtmx cannot check is refused unless `--allow-unknown-reference` is
+    passed, which is recorded in the row's notes (`unchecked_test_reference`); the
+    override never rescues a missing file or function. MCP `verify` now treats
+    `test_function` lists (`A|B`) like the CLI.
+  - `rtmx audit refs [--json]` runs the resolver without executing tests and
+    exits 1 when any COMPLETE row has a missing file or function (REQ-MONO-072f).
+  - `rtmx audit refs --fix` scans test files for requirement markers and rebinds
+    unresolved rows, relocates tests that moved (unique definition only), demotes
+    COMPLETE rows with no discoverable test to PARTIAL with a
+    `stale_test_reference` note, and leaves in-progress rows alone. It writes a
+    backup next to the database first, never deletes rows, is idempotent, asks
+    for confirmation unless `--yes`, and supports `--dry-run` (REQ-MONO-072h).
+  - `rtmx audit refs --fix --demote-unverified` demotes only the COMPLETE rows
+    that status excludes for lack of a verifying test reference (REQ-MONO-072m).
+    It never rebinds or relocates, so it is the reviewable migration; rebinds
+    stay a separate decision.
+  - TypeScript/JavaScript references match like Playwright `--grep` and Jest
+    `-t`: the name may be a substring of a `test`/`it`/`describe` title.
+  - A module path that does not exist under the project may resolve against an
+    enclosing RTMX workspace root (paths escaping every root are still rejected).
+  - `rtmx verify` treats `test_function` lists (`A|B`) as all-must-pass: a row is
+    promoted only when every named test ran and passed.
+  - `rtmx audit refs --fix --bind-unverified` binds a marker-backed test (or the
+    unique definition of the named function) to rows demoted by
+    `--demote-unverified`. The row stays PARTIAL; `rtmx verify` promotes it after
+    running the test (REQ-MONO-072m).
+  - Parent rows (validation method `Child Requirements`, with dependencies) have
+    no test of their own: they are COMPLETE exactly when every child is COMPLETE
+    after the reference view. `status`, MCP reads and `rtmx verify --update` all
+    apply the rule; `status --json` lists `references.derived`, and verify writes
+    the derived status (and withdraws a COMPLETE whose child is not). Health no
+    longer warns that such a parent has no test (REQ-MONO-072n).
+  - Tests for the CI and release requirements parse the real workflows, GoReleaser
+    config and scripts and run the pipeline's own bash steps against the built
+    binary (PR diff and health, marker compliance, smoke test, install-script
+    syntax, release notes). `RTMX_CROSS_BUILD=1` also compiles all five target
+    platforms.
+
+### Changed
+
+- COMPLETE rows that have no test reference, or whose reference is in an
+  unsupported language without an override, now count as PARTIAL in `status`.
+  Existing databases will show lower completion until the rows are reviewed
+  (see `rtmx status --json` `references.rows`).
+- The browser page shown after `rtmx login` / `rtmx auth login` (managed and OIDC
+  loopback callbacks) is now a styled page matching the rtmx.ai dark theme
+  instead of raw HTML or plain text. It is fully self-contained (no network
+  fetches), HTML-escapes provider error text, returns 400 on failures, sends
+  `no-store`/`no-referrer` and a strict CSP, and scrubs the callback query string
+  (session token or code) from the address bar.
+
+- Existing databases may now report blocking `test_references` failures where COMPLETE
+  rows cite tests that never existed. This is the check working; rebind or demote
+  those rows with `rtmx audit refs --fix`.
+- Attestation records gain a signed `repo_id` field. Existing 2.0.x records
+  still verify but are reported as `legacy_attestation` and do not satisfy
+  `required` mode.
+- Broker daemon packaging runs in registry mode (`--registry`) instead of a
+  single global `go test ./...`. `--command` remains for fixed-fleet use.
+
+### Fixed
+
+- `rtmx verify --attest` in a monorepo subdirectory refused to attest after any run that rewrote `.rtmx/verify.meta`: `git status` paths are repository-relative and the RTM-directory exemption was project-relative, so it never matched. Paths are now translated; a change outside the project still counts.
+- The "enable the broker" hint is no longer printed when attestation failed for a reason that has nothing to do with the broker (uncommitted changes, no commit).
+- Sync (`rtmx-sync`) verified only four fields with Python JSON escaping, so it
+  rejected every attestation carrying `repo_id` and any command containing `&`,
+  `<`, or `>`. It now reproduces the Go canonical bytes and is tested against a
+  Go-signed fixture shared through `system/contracts/fixtures/`.
+- `rtmx broker register` failed on user-owned repositories when elevated: git rejected
+  them as dubious ownership. The identity lookup now trusts the directory for that
+  one read-only command.
+- The published attestation contract rejected every record the emitter wrote
+  (`repo_id` was missing and additional properties are forbidden).
+- `TestStatusStalenessWarning` no longer depends on the checkout having history.
+- Derived parent rows are exempt from attestation instead of being reported as
+  unattested or refused (REQ-MONO-072n).
+
+- `.github/workflows/rtmx-pr.yml` always reported the health status as `unknown`
+  and could write a malformed `GITHUB_OUTPUT`: it called `rtmx health --format json`
+  (the flag is `--json`), parsed output that has a trailing `Error:` line, and
+  mapped status names (`healthy`, `degraded`) that rtmx does not emit (`HEALTHY`,
+  `WARNING`, `UNHEALTHY`). The PR comment now shows PASS, WARN or FAIL (REQ-CI-002).
+- `TestV1ReleaseGate` counted its own requirement (REQ-REL-007, and REQ-GO-047)
+  among the PARTIAL rows it requires to be zero, so once one of them was PARTIAL
+  it could never pass and `verify` could never promote it. The gate now ignores
+  the requirements it verifies.
+- `REQ-BENCH-012` (real YAML parser for benchmark configs) was recorded COMPLETE
+  although `run-benchmark.sh` still parses configs with grep/sed/awk; it is MISSING.
+
+### Known limitations
+
+- The default will flip to `required` in a later major release.
+- Windows broker transport is not part of 2.1.
+- Per-requirement gates are still computed from the shared test run; the broker
+  does not yet decide which tests belong to which requirement (REQ-MONO-072e).
+
 ## [2.0.4] - 2026-11-12
 
 ### Fixed

@@ -194,6 +194,12 @@ REQ-CORE-002,CORE,API,API shall return JSON responses,All endpoints return JSON,
 	if err := os.WriteFile(filepath.Join(rtmxDir, "database.csv"), []byte(dbContent), 0644); err != nil {
 		t.Fatal(err)
 	}
+	// REQ-CORE-001 is COMPLETE, so the test it cites must exist: status does not
+	// count a COMPLETE row whose reference does not resolve (REQ-MONO-072c).
+	_ = os.MkdirAll(filepath.Join(tmpDir, "tests"), 0755)
+	if err := os.WriteFile(filepath.Join(tmpDir, "tests", "test_auth.py"), []byte("def test_oauth2():\n    assert True\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	configContent := `rtmx:
   database: .rtmx/database.csv

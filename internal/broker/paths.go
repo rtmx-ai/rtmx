@@ -21,8 +21,17 @@ type PackagePaths struct {
 	SystemdUnit string
 	// WindowsServiceJSON is the Windows service contract path (share).
 	WindowsServiceJSON string
-	// VerifierAccount is the dedicated OS account that runs the broker.
+	// VerifierAccount is the Windows service account. On Unix the daemon runs as
+	// root (it owns the signing key) and VerifierAccount is unused.
 	VerifierAccount string
+	// RunnerAccount is the unprivileged account that executes repository test
+	// code, so that code cannot read the signing key (REQ-MONO-076b).
+	RunnerAccount string
+	// RegistryDir holds admin-owned per-project verification commands.
+	RegistryDir string
+	// CatalogDir holds admin-owned default runners for unregistered projects
+	// (REQ-MONO-073b).
+	CatalogDir string
 }
 
 // DefaultPackagePaths returns the production layout for the current OS.
@@ -31,6 +40,9 @@ func DefaultPackagePaths() PackagePaths {
 		KeyPath:         "/var/lib/rtmx/verify.key",
 		SocketPath:      DefaultBrokerSocket(),
 		VerifierAccount: "rtmx-verify",
+		RunnerAccount:   "rtmx-runner",
+		RegistryDir:     DefaultRegistryDir(),
+		CatalogDir:      DefaultCatalogDir(),
 	}
 	switch runtime.GOOS {
 	case "darwin":
@@ -41,6 +53,7 @@ func DefaultPackagePaths() PackagePaths {
 		p.VerifyBinary = `C:\Program Files\RTMX\verify.exe`
 		p.KeyPath = `C:\ProgramData\RTMX\verify.key`
 		p.VerifierAccount = `NT SERVICE\rtmx`
+		p.RunnerAccount = "" // not covered by the runner-account design
 		p.SocketPath = `\\.\pipe\rtmx-verify`
 	default: // linux and others (deb/rpm place verify in bindir)
 		p.VerifyBinary = "/usr/bin/verify"

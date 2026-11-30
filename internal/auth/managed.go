@@ -184,20 +184,17 @@ func managedCallbackHandler(ch chan<- managedHandoff) http.Handler {
 			if d := q.Get("error_description"); d != "" {
 				msg = d
 			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write([]byte("<html><body><h1>Sign-in failed</h1><p>You can close this window.</p></body></html>"))
+			writeCallbackPage(w, http.StatusBadRequest, pageFailure, "Sign-in failed", msg)
 			ch <- managedHandoff{err: fmt.Errorf("oauth error: %s", msg)}
 			return
 		}
 		token := q.Get("session_token")
 		if token == "" {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte("missing session_token"))
+			writeCallbackPage(w, http.StatusBadRequest, pageFailure, "Sign-in failed", "The callback did not include a session token.")
 			ch <- managedHandoff{err: fmt.Errorf("missing session_token in callback")}
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte("<html><body><h1>Signed in to RTMX</h1><p>You can close this window and return to the CLI.</p></body></html>"))
+		writeCallbackPage(w, http.StatusOK, pageSuccess, "Signed in to RTMX", "Return to your terminal to continue.")
 		ch <- managedHandoff{
 			sessionToken: token,
 			refreshToken: q.Get("refresh_token"),

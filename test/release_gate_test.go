@@ -9,6 +9,9 @@ import (
 	"github.com/rtmx-ai/rtmx/pkg/rtmx"
 )
 
+// releaseGateSelfRows are the requirements that this gate and TestV1Release verify.
+var releaseGateSelfRows = map[string]bool{"REQ-REL-007": true, "REQ-GO-047": true}
+
 // TestV1ReleaseGate validates that all prerequisites for v1.0.0 are met.
 // REQ-REL-007: v1.0.0 release gate
 func TestV1ReleaseGate(t *testing.T) {
@@ -28,7 +31,7 @@ func TestV1ReleaseGate(t *testing.T) {
 		}
 		csv := string(content)
 		lines := strings.Split(csv, "\n")
-		partial := 0
+		var partial []string
 		for _, line := range lines[1:] {
 			if line == "" {
 				continue
@@ -37,13 +40,18 @@ func TestV1ReleaseGate(t *testing.T) {
 			if len(fields) < 9 {
 				continue
 			}
-			status := fields[8]
-			if status == "PARTIAL" {
-				partial++
+			// The release requirements this gate verifies cannot be a precondition
+			// of their own verification: while one of them is PARTIAL the gate would
+			// fail forever and verify could never promote it.
+			if releaseGateSelfRows[fields[0]] {
+				continue
+			}
+			if fields[8] == "PARTIAL" {
+				partial = append(partial, fields[0])
 			}
 		}
-		if partial > 0 {
-			t.Errorf("%d requirements are PARTIAL, want 0", partial)
+		if len(partial) > 0 {
+			t.Errorf("%d requirements are PARTIAL, want 0: %v", len(partial), partial)
 		}
 	})
 

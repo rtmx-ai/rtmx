@@ -62,8 +62,11 @@ jobs:
       - name: Run health check
         id: health
         run: |
-          ./bin/rtmx health --format json > health.json 2>&1 || true
-          STATUS=$(jq -r '.status' health.json 2>/dev/null || echo "unknown")
+          # rtmx health --json prints the report on stderr and, when it exits 1 on
+          # warnings, a trailing "Error:" line. Capture both and read only the first
+          # JSON value. Status is HEALTHY, WARNING or UNHEALTHY; compare lower case.
+          ./bin/rtmx health --json > health.json 2>&1 || true
+          STATUS=$(jq -r -n 'input.status | ascii_downcase' health.json 2>/dev/null || echo "unknown")
           echo "status=$STATUS" >> $GITHUB_OUTPUT
 
       - name: Comment PR with diff
@@ -79,7 +82,7 @@ jobs:
             const status = '${{ steps.health.outputs.status }}';
             const statusIcon = {
               'healthy': '[PASS]',
-              'degraded': '[WARN]',
+              'warning': '[WARN]',
               'unhealthy': '[FAIL]'
             };
             body += `**Health Status:** ${statusIcon[status] || '[?]'} ${status}\n\n`;
@@ -132,7 +135,7 @@ jobs:
             const status = '${{ steps.health.outputs.status }}';
             const statusIcon = {
               'healthy': '[PASS]',
-              'degraded': '[WARN]',
+              'warning': '[WARN]',
               'unhealthy': '[FAIL]'
             };
 

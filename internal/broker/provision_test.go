@@ -55,7 +55,7 @@ func TestInstallPlanApplyStagesBrokerFromPackage(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := string(body)
-		if !strings.Contains(s, "rtmx-verify") || !strings.Contains(s, "RunAtLoad") {
+		if !strings.Contains(s, "--runner-user") || !strings.Contains(s, "RunAtLoad") {
 			t.Fatalf("plist = %s", s)
 		}
 		if !strings.Contains(s, paths.VerifyBinary) {
