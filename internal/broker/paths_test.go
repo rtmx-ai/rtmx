@@ -21,7 +21,7 @@ func TestDefaultPackagePathsShipWithRtmxLayout(t *testing.T) {
 	}
 	switch runtime.GOOS {
 	case "darwin":
-		if !strings.Contains(p.VerifyBinary, "libexec/rtmx/verify") {
+		if p.VerifyBinary != "/opt/rtmx/libexec/verify" {
 			t.Fatalf("darwin binary = %q", p.VerifyBinary)
 		}
 		if p.LaunchdPlist == "" {

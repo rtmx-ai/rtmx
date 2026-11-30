@@ -21,7 +21,7 @@ func TestLaunchdPlistDefaultsToRegistryModeWithoutBakedCommand(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-071j")
 
 	plist := RenderLaunchdPlist(PackagePaths{
-		VerifyBinary: "/usr/local/libexec/rtmx/verify", SocketPath: "/var/run/rtmx/verify.sock",
+		VerifyBinary: "/opt/rtmx/libexec/verify", SocketPath: "/var/run/rtmx/verify.sock",
 		KeyPath: "/var/lib/rtmx/verify.key", RegistryDir: "/etc/rtmx/projects.d",
 	}, nil)
 	if !strings.Contains(plist, "--registry") || !strings.Contains(plist, "/etc/rtmx/projects.d") {

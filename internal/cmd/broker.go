@@ -416,6 +416,13 @@ func runBrokerInstall(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("%w\n(check: id %s; launchctl print system/com.rtmx.verify or systemctl status rtmx-verify)",
 			err, paths.RunnerAccount)
 	}
+	// The service now runs from the current location; remove a daemon an earlier
+	// release left under the Homebrew prefix so brew can write it again.
+	if removed, err := broker.RemoveLegacyInstall(paths); err != nil {
+		cmd.PrintErrf("note: could not remove the previous daemon install: %v\n", err)
+	} else if len(removed) > 0 {
+		cmd.Printf("removed the previous daemon install: %s\n", strings.Join(removed, ", "))
+	}
 	cmd.Printf("broker installed: binary=%s key=%s socket=%s runner=%s\n",
 		paths.VerifyBinary, paths.KeyPath, paths.SocketPath, paths.RunnerAccount)
 	cmd.Println("steady-state rtmx verify connects without prompting for administrator credentials.")

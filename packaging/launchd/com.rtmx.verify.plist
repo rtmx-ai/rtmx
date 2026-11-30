@@ -11,7 +11,7 @@
 	<string>com.rtmx.verify</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/libexec/rtmx/verify</string>
+		<string>/opt/rtmx/libexec/verify</string>
 		<string>--socket</string>
 		<string>/var/run/rtmx/verify.sock</string>
 		<string>--key</string>
