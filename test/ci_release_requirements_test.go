@@ -149,6 +149,10 @@ func copyFile(t *testing.T, src, dst string) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Replace, never write through: dst may be a symlink to a running binary.
+	if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	out, err := os.Create(dst)
 	if err != nil {
 		t.Fatal(err)
@@ -801,5 +805,35 @@ func TestPlatformTargets(t *testing.T) {
 				t.Fatalf("build %s/%s: %v\n%s", tg[0], tg[1], err, out)
 			}
 		})
+	}
+}
+
+// REQ-E2E-001: copyFile must replace the destination, never write through a
+// symlink. In CI the repo root holds the freshly built ./rtmx, and projectCopy
+// links it into the scratch tree; writing through that link overwrites the
+// running binary ("text file busy").
+func TestCopyFileDoesNotWriteThroughSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "scratch", "bin")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("cannot symlink: %v", err)
+	}
+	src := filepath.Join(dir, "src")
+	if err := os.WriteFile(src, []byte("replacement"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	copyFile(t, src, link)
+	if got, _ := os.ReadFile(target); string(got) != "original" {
+		t.Errorf("copyFile wrote through the symlink: target is now %q", got)
+	}
+	if got, _ := os.ReadFile(link); string(got) != "replacement" {
+		t.Errorf("destination holds %q, want the copied content", got)
 	}
 }
