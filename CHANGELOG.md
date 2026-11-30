@@ -3,7 +3,7 @@
 All notable changes to RTMX are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [2.1.1] - 2026-11-30
 
 ### Added
 
