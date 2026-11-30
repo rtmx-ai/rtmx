@@ -1,0 +1,5 @@
+{
+  "release": "2.1.0-dev, before the schema markers (REQ-MONO-075e)",
+  "captured_from": "files written on a developer machine by the 2.1.0-dev broker before registry and catalog entries carried a schema marker",
+  "note": "2.0.4 had no registry or catalog; these are the earliest on-disk entry formats and exist on machines that ran a 2.1.0-dev build. registry-entry.json is the wrapper-era entry (JSON-escaped ampersands included); catalog-entry-go.json is the default Go entry. Both must keep loading as v0."
+}

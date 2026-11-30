@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "requirement_id": "REQ-MONO-075a",
+  "requirement_ids": [
+    "REQ-MONO-075a",
+    "REQ-MONO-075b"
+  ],
+  "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+  "client_command": [
+    "true"
+  ],
+  "repo_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "project_dir": "services/api",
+  "pack": "UEFDSw==",
+  "gate": {
+    "TestsPassed": 1,
+    "TestsFailed": 0,
+    "TestsSkipped": 0,
+    "EmptyBody": false,
+    "ZeroAssertions": false
+  }
+}

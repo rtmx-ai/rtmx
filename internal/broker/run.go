@@ -3,20 +3,45 @@ package broker
 import (
 	"bytes"
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/rtmx-ai/rtmx/internal/attestation"
 )
+
+// runMu serializes runs in this process (REQ-MONO-076c).
+var runMu sync.Mutex
 
 // Config is broker-owned. The client cannot supply the test command.
 type Config struct {
 	WorkDir string
 	Command []string // argv the broker executes after checkout
 	Key     ed25519.PrivateKey
+	// MaxPackBytes caps a submitted snapshot; zero means DefaultMaxPackBytes.
+	MaxPackBytes int
+	// Registry, when set, supplies the command per repository and Command is
+	// ignored: unregistered repositories fail closed (REQ-MONO-071j).
+	Registry *Registry
+	// Catalog, when set with Registry, supplies a runner for repositories with
+	// no registry entry, chosen by detecting files in the snapshot. A registry
+	// entry always wins (REQ-MONO-073b).
+	Catalog *Catalog
+	// RegistryOnly disables the catalog: only registered projects verify.
+	RegistryOnly bool
+	// Trust, when set, requires every absolute or PATH-resolved tool to be
+	// owned by a trusted account and unwritable by developers, with the same
+	// rule applied to the registry and catalog (REQ-MONO-076d). Nil disables
+	// the check; the daemon always sets it unless started with the explicit
+	// unsafe flag.
+	Trust *TrustPolicy
+	// RunAs, when set, is the account every repository-controlled process runs
+	// as. It requires a submitted snapshot (REQ-MONO-076b).
+	RunAs *RunAs
 }
 
 // GateResult is the structural quality outcome for a run (REQ-MONO-064e).
@@ -31,9 +56,23 @@ type GateResult struct {
 // Request is what a client may submit. Command from the client is ignored.
 type Request struct {
 	RequirementID string
-	CommitSHA     string
+	// RequirementIDs signs several requirements from one run (the run executes
+	// the whole suite once). When set, RequirementID is ignored.
+	RequirementIDs []string
+	CommitSHA      string
 	// ClientCommand is rejected: the broker never executes it (REQ-MONO-069c).
 	ClientCommand []string
+	// RepoID is the client's claim of repository identity (root commit). It is
+	// signed into the attestation; readers compare it with their own
+	// repository (REQ-MONO-072i).
+	RepoID string
+	// ProjectDir is the client's project directory relative to the repository
+	// root ("" for the root). It selects the registry entry and the working
+	// directory and is signed into the attestation (REQ-MONO-073c).
+	ProjectDir string
+	// Pack is a git pack of the commit snapshot (see PackCommit). When empty,
+	// WorkDir must already be a git repository containing the commit.
+	Pack []byte
 	// Gate is the structural quality outcome. When Rejected is non-empty, the
 	// broker does not sign (REQ-MONO-069c / REQ-MONO-064e).
 	Gate GateResult
@@ -41,8 +80,35 @@ type Request struct {
 
 // Result is a signed attestation, or an error explaining refusal.
 type Result struct {
+	// Attestation is the first record (the only one for a single requirement).
 	Attestation *attestation.Record
-	Output      []byte
+	// Attestations has one record per requested requirement.
+	Attestations []*attestation.Record
+	Output       []byte
+	// ProtocolVersion is the wire version the broker answered at: 0 for an
+	// in-process run or a daemon that predates negotiation (REQ-MONO-075b).
+	ProtocolVersion int
+}
+
+func requestedIDs(req Request) ([]string, error) {
+	ids := req.RequirementIDs
+	if len(ids) == 0 {
+		ids = []string{req.RequirementID}
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return nil, fmt.Errorf("broker: requirement id is required")
+		}
+		if seen[id] {
+			return nil, fmt.Errorf("broker: duplicate requirement id %s", id)
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out, nil
 }
 
 func gateRejection(g GateResult) string {
@@ -61,7 +127,30 @@ func gateRejection(g GateResult) string {
 // Run checks out the submitted commit, runs the configured test command, and
 // signs when the structural gate accepts the run.
 func (c Config) Run(req Request) (*Result, error) {
-	if len(c.Command) == 0 {
+	projectDir := strings.TrimSpace(req.ProjectDir)
+	if err := ValidateProjectDir(projectDir); err != nil {
+		return nil, err
+	}
+	runner := Runner{Command: c.Command, Dir: projectDir}
+	repoID := strings.ToLower(strings.TrimSpace(req.RepoID))
+	needCatalog := false
+	if c.Registry != nil {
+		if repoID == "" {
+			return nil, fmt.Errorf("broker: repo_id is required")
+		}
+		registered, err := c.registry().Resolve(repoID, projectDir)
+		switch {
+		case err == nil:
+			runner = registered
+		case errors.Is(err, ErrUnregistered) && c.Catalog != nil && !c.RegistryOnly:
+			needCatalog = true
+		case errors.Is(err, ErrUnregistered) && c.RegistryOnly:
+			return nil, fmt.Errorf("%w (the broker is in registry-only mode, so the default-runner catalog is disabled)", err)
+		default:
+			return nil, err
+		}
+	}
+	if len(runner.Command) == 0 && !needCatalog {
 		return nil, fmt.Errorf("broker: configured test command is required")
 	}
 	if strings.TrimSpace(req.CommitSHA) == "" {
@@ -69,6 +158,10 @@ func (c Config) Run(req Request) (*Result, error) {
 	}
 	if len(req.ClientCommand) > 0 {
 		return nil, fmt.Errorf("broker: client-supplied test command is not allowed")
+	}
+	ids, err := requestedIDs(req)
+	if err != nil {
+		return nil, err
 	}
 	if reason := gateRejection(req.Gate); reason != "" {
 		return nil, fmt.Errorf("broker: structural gate rejected run: %s", reason)
@@ -78,13 +171,72 @@ func (c Config) Run(req Request) (*Result, error) {
 	if work == "" {
 		return nil, fmt.Errorf("broker: work dir is required")
 	}
-	if err := checkoutCommit(work, req.CommitSHA); err != nil {
+	if c.RunAs != nil && len(req.Pack) == 0 {
+		return nil, fmt.Errorf("broker: an isolated run needs a submitted snapshot; the broker does not run code inside a repository it was only given a path to")
+	}
+	// One run at a time: two runs under one account could read each other.
+	runMu.Lock()
+	defer runMu.Unlock()
+	space, err := newRunSpace(c.WorkDir, c.RunAs)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = space.Close() }()
+	stateDir := space.State
+	sha := strings.ToLower(strings.TrimSpace(req.CommitSHA))
+	if len(req.Pack) > 0 {
+		limit := c.MaxPackBytes
+		if limit <= 0 {
+			limit = DefaultMaxPackBytes
+		}
+		if len(req.Pack) > limit {
+			return nil, fmt.Errorf("broker: submitted snapshot too large (%d bytes, limit %d)", len(req.Pack), limit)
+		}
+		runDir, err := materializePackAs(space.Root, sha, req.Pack, c.RunAs)
+		if err != nil {
+			return nil, err
+		}
+		work = runDir
+	} else if err := checkoutCommit(work, req.CommitSHA); err != nil {
 		return nil, err
 	}
 
-	argv := append([]string{}, c.Command...)
-	cmdExec := exec.Command(argv[0], argv[1:]...)
-	cmdExec.Dir = work
+	if needCatalog {
+		matched, ok, err := c.catalog().Match(work, projectDir)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fmt.Errorf("%w (no default-runner catalog entry matches this project)", unregistered(repoID, projectDir))
+		}
+		runner = matched
+	}
+
+	runDir, err := resolveInside(work, runner.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := os.Stat(runDir); err != nil || !fi.IsDir() {
+		return nil, fmt.Errorf("broker: project directory %q does not exist in the snapshot", runner.Dir)
+	}
+	env, err := runnerEnv(stateDir, runner.Env, c.RunAs)
+	if err != nil {
+		return nil, err
+	}
+	argv := append([]string{}, runner.Command...)
+	exe, err := lookPathTrusted(argv[0], envValue(env, "PATH"), c.Trust)
+	if err != nil {
+		return nil, err
+	}
+	if c.Trust != nil && filepath.IsAbs(exe) {
+		if err := c.Trust.CheckPath("tool", exe); err != nil {
+			return nil, err
+		}
+	}
+	cmdExec := exec.Command(exe, argv[1:]...)
+	cmdExec.Dir = runDir
+	cmdExec.SysProcAttr = c.RunAs.sysProcAttr()
+	cmdExec.Env = env
 	var buf bytes.Buffer
 	cmdExec.Stdout = &buf
 	cmdExec.Stderr = &buf
@@ -94,16 +246,32 @@ func (c Config) Run(req Request) (*Result, error) {
 		return nil, fmt.Errorf("broker: configured command failed: %w\n%s", runErr, out)
 	}
 
-	rec, err := attestation.Sign(c.Key, attestation.Payload{
-		RequirementID: req.RequirementID,
-		CommitSHA:     strings.ToLower(strings.TrimSpace(req.CommitSHA)),
-		Command:       strings.Join(c.Command, " "),
-		OutputHash:    attestation.HashOutput(out),
-	})
-	if err != nil {
-		return nil, err
+	outHash := attestation.HashOutput(out)
+	recs := make([]*attestation.Record, 0, len(ids))
+	for _, id := range ids {
+		rec, err := attestation.Sign(c.Key, attestation.Payload{
+			RequirementID: id,
+			CommitSHA:     sha,
+			Command:       strings.Join(runner.Command, " "),
+			OutputHash:    outHash,
+			RepoID:        req.RepoID,
+			ProjectDir:    projectDir,
+		})
+		if err != nil {
+			return nil, err
+		}
+		recs = append(recs, rec)
 	}
-	return &Result{Attestation: rec, Output: out}, nil
+	return &Result{Attestation: recs[0], Attestations: recs, Output: out}, nil
+}
+
+func envValue(env []string, key string) string {
+	for _, kv := range env {
+		if strings.HasPrefix(kv, key+"=") {
+			return strings.TrimPrefix(kv, key+"=")
+		}
+	}
+	return ""
 }
 
 func checkoutCommit(dir, sha string) error {
@@ -116,4 +284,22 @@ func checkoutCommit(dir, sha string) error {
 		return fmt.Errorf("broker: checkout %s: %w\n%s", sha, err, out)
 	}
 	return nil
+}
+
+// registry and catalog return the admin sources with the run's trust policy
+// applied, without mutating the caller's values.
+func (c Config) registry() Registry {
+	r := *c.Registry
+	if r.Trust == nil {
+		r.Trust = c.Trust
+	}
+	return r
+}
+
+func (c Config) catalog() Catalog {
+	k := *c.Catalog
+	if k.Trust == nil {
+		k.Trust = c.Trust
+	}
+	return k
 }

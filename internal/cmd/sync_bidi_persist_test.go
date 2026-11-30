@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/rtmx-ai/rtmx/internal/adapters"
@@ -45,8 +46,13 @@ func TestBidiPreferRemotePersistsStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := reloaded.Get("REQ-TEST-001")
-	if got == nil || got.Status != database.StatusComplete {
-		t.Fatalf("status after reload = %#v", got)
+	// REQ-MONO-072l: remote COMPLETE is withheld; the row keeps its status and
+	// the claim is kept in notes.
+	if got == nil || got.Status != database.StatusMissing {
+		t.Fatalf("status after reload = %#v, want MISSING", got)
+	}
+	if !strings.Contains(got.Notes, "external_claim: COMPLETE from test-service") {
+		t.Fatalf("claim not persisted: notes = %q", got.Notes)
 	}
 }
 
@@ -85,7 +91,6 @@ func TestBidiPreferLocalReportsRemoteFailure(t *testing.T) {
 		t.Fatalf("updated = %v, want none on failure", result.Updated)
 	}
 }
-
 
 func TestBidiRequirementIDMatchPersistsLinkage(t *testing.T) {
 	rtmx.Req(t, "REQ-SYNC-001c")

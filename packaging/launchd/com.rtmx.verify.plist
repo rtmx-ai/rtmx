@@ -2,15 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- REQ-MONO-069bb: macOS LaunchDaemon for the verifier broker.
      Install under /Library/LaunchDaemons as root. Not a per-user LaunchAgent.
-     `rtmx broker install` creates user/group rtmx-verify and runtime dirs. -->
+     The daemon runs as root and owns the signing key; repository test code
+     runs as the unprivileged rtmx-runner account (REQ-MONO-076).
+     `rtmx broker install` creates that account and the runtime dirs. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
 	<string>com.rtmx.verify</string>
-	<key>UserName</key>
-	<string>rtmx-verify</string>
-	<key>GroupName</key>
-	<string>rtmx-verify</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>/usr/local/libexec/rtmx/verify</string>
@@ -20,14 +18,12 @@
 		<string>/var/lib/rtmx/verify.key</string>
 		<string>--workdir</string>
 		<string>/var/lib/rtmx/work</string>
-		<string>--command</string>
-		<string>go</string>
-		<string>--command</string>
-		<string>test</string>
-		<string>--command</string>
-		<string>./...</string>
-		<string>--command</string>
-		<string>-count=1</string>
+		<string>--registry</string>
+		<string>/etc/rtmx/projects.d</string>
+		<string>--catalog</string>
+		<string>/etc/rtmx/catalog.d</string>
+		<string>--runner-user</string>
+		<string>rtmx-runner</string>
 	</array>
 	<key>WorkingDirectory</key>
 	<string>/var/lib/rtmx/work</string>

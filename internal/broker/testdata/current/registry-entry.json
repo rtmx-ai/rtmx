@@ -1,0 +1,10 @@
+{
+  "schema": "rtmx.registry/v1",
+  "repo_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "dir": "rtmx",
+  "command": [
+    "go",
+    "test",
+    "./..."
+  ]
+}

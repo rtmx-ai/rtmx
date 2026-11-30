@@ -1,0 +1,15 @@
+{
+  "name": "go",
+  "detect": [
+    "go.mod"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-count=1",
+    "./..."
+  ],
+  "env": {
+    "GOFLAGS": "-buildvcs=false"
+  }
+}

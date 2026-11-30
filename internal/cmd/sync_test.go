@@ -537,12 +537,15 @@ func TestRunImportDryRunLinkedItemStatusChange(t *testing.T) {
 	n, _ := r.Read(buf)
 	output := string(buf[:n])
 
-	// Status changed from MISSING to COMPLETE, should be updated
-	if len(result.Updated) != 1 {
-		t.Errorf("expected 1 updated item, got %d", len(result.Updated))
+	// REQ-MONO-072l: an external closed issue is a claim; sync never writes COMPLETE.
+	if len(result.Updated) != 0 {
+		t.Errorf("sync must not update status to COMPLETE, updated = %v", result.Updated)
 	}
-	if !strings.Contains(output, "Would update") {
-		t.Errorf("expected dry-run update message, got: %s", output)
+	if len(result.Claims) != 1 {
+		t.Errorf("expected 1 claim, got %v", result.Claims)
+	}
+	if !strings.Contains(output, "recorded as a claim") {
+		t.Errorf("expected claim message, got: %s", output)
 	}
 }
 
@@ -1234,11 +1237,15 @@ func TestRunBidirectionalPreferRemote(t *testing.T) {
 	n, _ := r.Read(buf)
 	output := string(buf[:n])
 
-	if len(result.Updated) != 1 {
-		t.Errorf("expected 1 updated, got %d", len(result.Updated))
+	// REQ-MONO-072l: prefer-remote cannot close a row; the closed issue is a claim.
+	if len(result.Updated) != 0 {
+		t.Errorf("prefer-remote must not write COMPLETE, updated = %v", result.Updated)
 	}
-	if !strings.Contains(output, "Remote wins") {
-		t.Errorf("expected 'Remote wins' message, got: %s", output)
+	if len(result.Claims) != 1 {
+		t.Errorf("expected 1 claim, got %v", result.Claims)
+	}
+	if !strings.Contains(output, "recorded as a claim") {
+		t.Errorf("expected claim message, got: %s", output)
 	}
 }
 
@@ -1276,12 +1283,16 @@ func TestRunBidirectionalConflictAsk(t *testing.T) {
 	n, _ := r.Read(buf)
 	output := string(buf[:n])
 
-	// Default "ask" mode should report a conflict
-	if len(result.Conflicts) != 1 {
-		t.Errorf("expected 1 conflict, got %d", len(result.Conflicts))
+	// REQ-MONO-072l: a closed remote issue against a MISSING row is a claim, not
+	// a status conflict; nothing is written.
+	if len(result.Conflicts) != 0 {
+		t.Errorf("closed-issue claim must not be a status conflict: %+v", result.Conflicts)
 	}
-	if !strings.Contains(output, "Conflict") {
-		t.Errorf("expected 'Conflict' in output, got: %s", output)
+	if len(result.Claims) != 1 {
+		t.Errorf("expected 1 claim, got %v", result.Claims)
+	}
+	if !strings.Contains(output, "recorded as a claim") {
+		t.Errorf("expected claim message, got: %s", output)
 	}
 }
 

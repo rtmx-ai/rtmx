@@ -206,3 +206,64 @@ func TestAttestationContractRequiresSignedFields(t *testing.T) {
 		}
 	}
 }
+
+// REQ-MONO-073c: one repository identity can carry several projects, so the
+// project directory is part of what the broker signs. An attestation for one
+// project must not verify as another's.
+func TestProjectDirIsSigned(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-073c")
+
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	p := Payload{
+		RequirementID: "REQ-A-001",
+		CommitSHA:     "0123456789abcdef0123456789abcdef01234567",
+		Command:       "go test ./...",
+		OutputHash:    HashOutput([]byte("ok")),
+		RepoID:        "89abcdef0123456789abcdef0123456789abcdef",
+		ProjectDir:    "rtmx",
+	}
+	rec, err := Sign(priv, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.ProjectDir != "rtmx" {
+		t.Fatalf("record lost project_dir: %+v", rec)
+	}
+	if err := Verify(pub, *rec); err != nil {
+		t.Fatal(err)
+	}
+	moved := *rec
+	moved.ProjectDir = "rtmx-sync"
+	if err := Verify(pub, moved); err == nil {
+		t.Fatal("record re-pointed at another project still verifies")
+	}
+	stripped := *rec
+	stripped.ProjectDir = ""
+	if err := Verify(pub, stripped); err == nil {
+		t.Fatal("record with its project_dir stripped still verifies")
+	}
+}
+
+// A root-scoped record never had a project_dir; its canonical bytes must not
+// change (committed records keep verifying).
+func TestEmptyProjectDirLeavesCanonicalBytesUnchanged(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-073c")
+
+	body, err := CanonicalJSON(Payload{
+		RequirementID: "REQ-A-001",
+		CommitSHA:     "0123456789abcdef0123456789abcdef01234567",
+		Command:       "go test ./...",
+		OutputHash:    HashOutput([]byte("ok")),
+		RepoID:        "89abcdef0123456789abcdef0123456789abcdef",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(body, &m); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := m["project_dir"]; present {
+		t.Fatalf("empty project_dir leaked into canonical JSON: %s", body)
+	}
+}

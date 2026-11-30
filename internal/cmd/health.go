@@ -4,10 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
+	"strings"
 
+	"github.com/rtmx-ai/rtmx/internal/broker"
 	"github.com/rtmx-ai/rtmx/internal/config"
 	"github.com/rtmx-ai/rtmx/internal/database"
 	"github.com/rtmx-ai/rtmx/internal/output"
+	"github.com/rtmx-ai/rtmx/internal/refs"
 	"github.com/rtmx-ai/rtmx/internal/schema"
 	"github.com/spf13/cobra"
 )
@@ -83,6 +87,8 @@ type HealthResult struct {
 		OrphanedDeps       int     `json:"orphaned_deps"`
 		MissingRecip       int     `json:"missing_reciprocity"`
 		StatusConsistency  int     `json:"status_consistency"`
+		// References is the resolved view of test references (REQ-MONO-072b).
+		References *refs.Summary `json:"references,omitempty"`
 	} `json:"stats"`
 }
 
@@ -103,15 +109,26 @@ func runHealth(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
+	// Anchor everything to the project root so results do not depend on the
+	// directory health is run from (REQ-MONO-072a).
+	root := config.ProjectRoot(cwd)
+
 	// Load database
-	dbPath := cfg.DatabasePath(cwd)
+	dbPath := cfg.DatabasePath(root)
 	db, err := database.Load(dbPath)
 	if err != nil {
 		return fmt.Errorf("failed to load database: %w", err)
 	}
 
+	// Evaluate verifier attestations (REQ-MONO-072i). In required mode this
+	// demotes unattested COMPLETE rows in memory before the checks run.
+	rep, err := applyAttestationView(cfg, root, dbPath, db)
+	if err != nil {
+		return err
+	}
+
 	// Run health checks
-	result := runHealthChecks(db, cfg)
+	result := runHealthChecksFull(db, cfg, rep, root)
 
 	// Output
 	if healthJSON {
@@ -121,6 +138,49 @@ func runHealth(cmd *cobra.Command, args []string) error {
 }
 
 func runHealthChecks(db *database.Database, cfg *config.Config) *HealthResult {
+	return runHealthChecksWithAttestation(db, cfg, nil)
+}
+
+// checkAttestation reports COMPLETE rows lacking a verifying attestation. It is
+// a failure in required mode and a warning in advisory mode.
+func checkAttestation(rep *attestationReport, result *HealthResult) {
+	if rep == nil {
+		return
+	}
+	total := rep.Summary.Attested + rep.Summary.Unattested
+	switch {
+	case rep.Summary.Unattested == 0:
+		result.Checks = append(result.Checks, HealthCheck{
+			Name:    "attestation",
+			Status:  CheckPass,
+			Message: fmt.Sprintf("%d of %d COMPLETE requirements carry a valid verifier attestation (%s)", rep.Summary.Attested, total, rep.Mode),
+		})
+	case rep.Mode == broker.ModeRequired:
+		result.Checks = append(result.Checks, HealthCheck{
+			Name:       "attestation",
+			Status:     CheckFail,
+			Message:    fmt.Sprintf("%d of %d COMPLETE requirements have no valid verifier attestation (required); they do not count", rep.Summary.Unattested, total),
+			IsBlocking: true,
+			Details:    rep.Summary.ByReason,
+		})
+	default:
+		result.Checks = append(result.Checks, HealthCheck{
+			Name:    "attestation",
+			Status:  CheckWarn,
+			Message: fmt.Sprintf("%d of %d COMPLETE requirements have no valid verifier attestation (advisory); set verify.attestation: required to enforce", rep.Summary.Unattested, total),
+			Details: rep.Summary.ByReason,
+		})
+	}
+}
+
+func runHealthChecksWithAttestation(db *database.Database, cfg *config.Config, rep *attestationReport) *HealthResult {
+	return runHealthChecksFull(db, cfg, rep, "")
+}
+
+// runHealthChecksFull runs every check. A non-empty root enables reference
+// resolution (REQ-MONO-072b); with no root only declared references can be
+// counted and the legacy coverage line is used.
+func runHealthChecksFull(db *database.Database, cfg *config.Config, rep *attestationReport, root string) *HealthResult {
 	result := &HealthResult{
 		Checks: make([]HealthCheck, 0),
 	}
@@ -207,29 +267,27 @@ func runHealthChecks(db *database.Database, cfg *config.Config) *HealthResult {
 		}
 	}
 
-	// Check 4: Test coverage
-	testCoverage := 0.0
-	if result.Stats.Total > 0 {
-		testCoverage = float64(result.Stats.WithTests) / float64(result.Stats.Total) * 100
-	}
-	incompleteWithoutTest := 0
-	for _, req := range db.Incomplete() {
-		if !req.HasTest() {
-			incompleteWithoutTest++
-		}
-	}
-	if testCoverage >= 80 {
-		result.Checks = append(result.Checks, HealthCheck{
-			Name:    "test_coverage",
-			Status:  CheckPass,
-			Message: fmt.Sprintf("Test coverage: %.1f%% (%d requirements)", testCoverage, result.Stats.WithTests),
-		})
+	// Check 4: Test coverage and reference integrity
+	if root != "" {
+		checkTestReferences(db, root, result)
 	} else {
-		result.Checks = append(result.Checks, HealthCheck{
-			Name:    "test_coverage",
-			Status:  CheckWarn,
-			Message: fmt.Sprintf("Test coverage: %.1f%% (%d requirements without tests)", testCoverage, result.Stats.WithoutTests),
-		})
+		testCoverage := 0.0
+		if result.Stats.Total > 0 {
+			testCoverage = float64(result.Stats.WithTests) / float64(result.Stats.Total) * 100
+		}
+		if testCoverage >= 80 {
+			result.Checks = append(result.Checks, HealthCheck{
+				Name:    "test_coverage",
+				Status:  CheckPass,
+				Message: fmt.Sprintf("Test coverage: %.1f%% (%d requirements)", testCoverage, result.Stats.WithTests),
+			})
+		} else {
+			result.Checks = append(result.Checks, HealthCheck{
+				Name:    "test_coverage",
+				Status:  CheckWarn,
+				Message: fmt.Sprintf("Test coverage: %.1f%% (%d requirements without tests)", testCoverage, result.Stats.WithoutTests),
+			})
+		}
 	}
 
 	// Check 5: Cycles (placeholder)
@@ -246,6 +304,9 @@ func runHealthChecks(db *database.Database, cfg *config.Config) *HealthResult {
 
 	// Check 7: Schema conformance (REQ-PLUGIN-053)
 	checkSchemaConformance(db, cfg, result)
+
+	// Check 8: Verifier attestation (REQ-MONO-072i)
+	checkAttestation(rep, result)
 
 	// Calculate summary
 	for _, check := range result.Checks {
@@ -439,4 +500,119 @@ func checkSchemaConformance(db *database.Database, cfg *config.Config, result *H
 			Message: fmt.Sprintf("Schema %q: %d extra column(s) beyond standard: %v", s.Name, len(extra), extra),
 		})
 	}
+}
+
+// refRows lists requirement IDs of findings matching the given class and
+// statuses (all statuses when none are given).
+func refRows(findings []refs.Result, class refs.Class, statuses ...database.Status) []string {
+	var ids []string
+	for _, f := range findings {
+		if f.Class != class {
+			continue
+		}
+		if len(statuses) > 0 {
+			ok := false
+			for _, st := range statuses {
+				if f.Status == st {
+					ok = true
+				}
+			}
+			if !ok {
+				continue
+			}
+		}
+		ids = append(ids, f.ReqID)
+	}
+	return ids
+}
+
+func firstIDs(ids []string, n int) string {
+	if len(ids) <= n {
+		return strings.Join(ids, ", ")
+	}
+	return strings.Join(ids[:n], ", ") + fmt.Sprintf(", ... (+%d)", len(ids)-n)
+}
+
+// checkTestReferences resolves every row's test reference against the project
+// root and reports what is real, planned, broken, or unknown. Coverage is the
+// share of rows whose reference resolves; declared references alone are never
+// presented as coverage (REQ-MONO-072b).
+func checkTestReferences(db *database.Database, root string, result *HealthResult) {
+	sum := refs.Resolver{Root: root, Fallbacks: config.WorkspaceRoots(root)}.Summarize(db)
+	result.Stats.References = &sum
+
+	counts := fmt.Sprintf("declared %d, resolved %d, planned %d, file_missing %d, function_missing %d, unknown %d",
+		sum.Declared, sum.Resolved, sum.Planned, sum.FileMissing, sum.FunctionMissing, sum.Unknown)
+
+	blocking := append(
+		refRows(sum.Findings, refs.ClassFileMissing, database.StatusComplete),
+		refRows(sum.Findings, refs.ClassFunctionMissing, database.StatusComplete)...)
+	sort.Strings(blocking)
+	warnRows := append(
+		refRows(sum.Findings, refs.ClassFileMissing, database.StatusPartial),
+		refRows(sum.Findings, refs.ClassFunctionMissing, database.StatusPartial)...)
+	sort.Strings(warnRows)
+	unknownRows := refRows(sum.Findings, refs.ClassUnknown)
+	// REQ-MONO-072k: status excludes COMPLETE rows with no test reference. Report
+	// them so health and status agree; a warning, since the rows are not stale.
+	var noRefRows []string
+	for _, req := range db.All() {
+		if refs.IsParent(req) {
+			continue // closed by its children (REQ-MONO-072n)
+		}
+		if req.Status == database.StatusComplete && (strings.TrimSpace(req.TestModule) == "" || strings.TrimSpace(req.TestFunction) == "") {
+			noRefRows = append(noRefRows, req.ReqID)
+		}
+	}
+	sort.Strings(noRefRows)
+
+	details := map[string]interface{}{
+		"counts":       sum,
+		"blocking":     blocking,
+		"warning":      warnRows,
+		"unknown":      unknownRows,
+		"no_reference": noRefRows,
+	}
+	switch {
+	case len(blocking) > 0:
+		result.Checks = append(result.Checks, HealthCheck{
+			Name:       "test_references",
+			Status:     CheckFail,
+			Message:    fmt.Sprintf("%d COMPLETE requirement(s) reference tests that do not exist (%s): %s", len(blocking), counts, firstIDs(blocking, 5)),
+			IsBlocking: true,
+			Details:    details,
+		})
+	case len(warnRows) > 0 || len(unknownRows) > 0 || len(noRefRows) > 0:
+		msg := fmt.Sprintf("Test references (%s)", counts)
+		if len(noRefRows) > 0 {
+			msg += fmt.Sprintf("; %d COMPLETE requirement(s) have no test reference and are not counted as COMPLETE: %s", len(noRefRows), firstIDs(noRefRows, 5))
+		}
+		if len(warnRows) > 0 {
+			msg += fmt.Sprintf("; %d in-progress requirement(s) reference missing tests: %s", len(warnRows), firstIDs(warnRows, 5))
+		}
+		if len(unknownRows) > 0 {
+			msg += fmt.Sprintf("; %d reference(s) in unsupported languages could not be checked: %s", len(unknownRows), firstIDs(unknownRows, 5))
+		}
+		result.Checks = append(result.Checks, HealthCheck{Name: "test_references", Status: CheckWarn, Message: msg, Details: details})
+	default:
+		result.Checks = append(result.Checks, HealthCheck{
+			Name:    "test_references",
+			Status:  CheckPass,
+			Message: fmt.Sprintf("Test references resolve (%s)", counts),
+			Details: details,
+		})
+	}
+
+	total := result.Stats.Total
+	pct := 0.0
+	if total > 0 {
+		pct = float64(sum.Resolved) / float64(total) * 100
+	}
+	msg := fmt.Sprintf("Test coverage: %.1f%% of requirements have a resolved test (%d of %d); declared %d, resolved %d, planned %d",
+		pct, sum.Resolved, total, sum.Declared, sum.Resolved, sum.Planned)
+	status := CheckPass
+	if pct < 80 {
+		status = CheckWarn
+	}
+	result.Checks = append(result.Checks, HealthCheck{Name: "test_coverage", Status: status, Message: msg})
 }

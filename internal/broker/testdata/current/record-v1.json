@@ -1,0 +1,10 @@
+{
+  "requirement_id": "REQ-FIXTURE-001",
+  "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "command": "go test -count=1 ./...",
+  "output_hash": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+  "signature": "y+BNHbnaOpXuC1iNUWu2dzlqLg7aK8LDb1EnMZ6vDi4QIPEIavQ61vlvN9KaO3pqYeoOfLbv5RbSn/YblSBnAA==",
+  "repo_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "project_dir": "rtmx",
+  "schema": "rtmx.attestation/v1"
+}
