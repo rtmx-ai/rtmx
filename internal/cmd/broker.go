@@ -18,7 +18,14 @@ var (
 	brokerSourceBinary string
 	brokerPrefix       string
 	brokerGoRoot       string
+
+	brokerPythonRoot   string
+	brokerRequirements string
 )
+
+// brokerPythonExe is the provisioned interpreter registered Python commands
+// name. A variable so tests can stand in for the root-owned path.
+var brokerPythonExe = broker.PythonToolchainExe
 
 const brokerLong = `The verification broker ships inside the rtmx package. Enabling or
 reloading it requires administrator rights (REQ-MONO-069j): create the
@@ -113,6 +120,29 @@ specific command instead.`,
 	for _, c := range []*cobra.Command{install, upgrade} {
 		c.Flags().StringVar(&brokerGoRoot, "go-root", "", "GOROOT to copy into the root-owned toolchain the daemon runs (default: detected from go on PATH)")
 	}
+	provisionPython := &cobra.Command{
+		Use:   "provision-python",
+		Short: "Install the root-owned Python the broker runs for Python projects (requires administrator)",
+		Long: `Copy a relocatable Python to ` + broker.PythonToolchainDir + ` and install the packages
+named by a hash-locked requirements file into the copy. The broker runs Python
+projects only with this interpreter, because a Python found on a developer PATH
+(or a package manager's prefix) can be modified by the developer being verified.
+
+The Python must be relocatable, such as python-build-standalone:
+
+  uv python install 3.12 --install-dir ~/.rtmx-python
+  rtmx broker provision-python --python-root ~/.rtmx-python/cpython-3.12.*-* \
+      --requirements requirements-ci.txt
+
+Every requirement must be an exact pin with a --hash (pip-compile
+--generate-hashes). Only wheels are installed, so no package code runs as
+root during provisioning. Then register the project:
+
+  rtmx broker register    # in the Python project`,
+		RunE: runBrokerProvisionPython,
+	}
+	provisionPython.Flags().StringVar(&brokerPythonRoot, "python-root", "", "directory of a relocatable Python (contains bin/python3)")
+	provisionPython.Flags().StringVar(&brokerRequirements, "requirements", "", "hash-locked requirements file to install into the toolchain")
 	root.PersistentFlags().StringVar(&brokerPrefix, "prefix", "", "package prefix that stages libexec/share (Homebrew Cellar)")
 	for _, c := range []*cobra.Command{register, status} {
 		c.Flags().StringVar(&brokerRegistryDir, "registry-dir", "", "registry directory (default: "+broker.DefaultRegistryDir()+")")
@@ -121,12 +151,13 @@ specific command instead.`,
 	register.Flags().String("subdir", "", "project directory inside the repository (default: where --repo sits in the repository)")
 	register.Flags().Bool("workspace", false, "register every project listed in the workspace with one elevation")
 	status.Flags().StringVar(&brokerCatalogDir, "catalog-dir", "", "default-runner catalog directory (default: "+broker.DefaultCatalogDir()+")")
-	root.AddCommand(install, upgrade, status, register)
+	root.AddCommand(install, upgrade, status, register, provisionPython)
 	return root
 }
 
 func newBrokerCmdForTest() *cobra.Command {
 	brokerRegistryDir, brokerPrefix, brokerSourceBinary, brokerCatalogDir, brokerGoRoot = "", "", "", "", ""
+	brokerPythonRoot, brokerRequirements = "", ""
 	return newBrokerCmd()
 }
 
@@ -207,10 +238,70 @@ func detectRegisterCommand(dir string) (string, []string) {
 	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
 		return "go", []string{"test", "./..."}
 	}
+	if isPythonProject(dir) {
+		// Only the provisioned interpreter is runnable by the daemon: a PATH
+		// pytest is developer-writable and refused (REQ-MONO-076d/e).
+		if fi, err := os.Stat(brokerPythonExe); err == nil && !fi.IsDir() {
+			return brokerPythonExe, []string{"-m", "pytest", "-q"}
+		}
+		return "", nil
+	}
 	if name, rest := DetectTestCommand(dir); name != "go" {
 		return name, rest
 	}
 	return "", nil
+}
+
+// isPythonProject reports whether dir carries a Python test configuration.
+func isPythonProject(dir string) bool {
+	for _, f := range []string{"pytest.ini", "pyproject.toml", "setup.py", "setup.cfg", "tox.ini", "conftest.py"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func runBrokerProvisionPython(cmd *cobra.Command, _ []string) error {
+	if brokerPythonRoot == "" || brokerRequirements == "" {
+		return fmt.Errorf("both --python-root and --requirements are required (see `rtmx broker provision-python --help`)")
+	}
+	pyRoot, err := filepath.Abs(brokerPythonRoot)
+	if err != nil {
+		return err
+	}
+	lockPath, err := filepath.Abs(brokerRequirements)
+	if err != nil {
+		return err
+	}
+	lock, err := os.ReadFile(lockPath)
+	if err != nil {
+		return err
+	}
+	// Refuse an unauditable lock before asking for an administrator password.
+	if _, err := broker.ParseHashedRequirements(string(lock)); err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(pyRoot, "bin", "python3")); err != nil {
+		return fmt.Errorf("%s has no bin/python3; pass the directory of a relocatable Python", pyRoot)
+	}
+	if !broker.IsPrivileged() {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		args := []string{exe, "broker", "provision-python", "--python-root", pyRoot, "--requirements", lockPath}
+		if err := broker.ElevateOS(args); err != nil {
+			return fmt.Errorf("%w\n(provisioning needs administrator rights; run: sudo rtmx broker provision-python --python-root %s --requirements %s)", err, pyRoot, lockPath)
+		}
+		return nil
+	}
+	if err := broker.ProvisionPython(pyRoot, broker.PythonToolchainDir, string(lock)); err != nil {
+		return err
+	}
+	cmd.Printf("python toolchain installed at %s\n", broker.PythonToolchainDir)
+	cmd.Println("register a Python project with: rtmx broker register   (run inside the project)")
+	return nil
 }
 
 func runBrokerRegister(cmd *cobra.Command, args []string) error {
@@ -236,6 +327,9 @@ func runBrokerRegister(cmd *cobra.Command, args []string) error {
 	argv := args
 	if len(argv) == 0 {
 		name, rest := detectRegisterCommand(filepath.Join(root, filepath.FromSlash(dir)))
+		if name == "" && isPythonProject(filepath.Join(root, filepath.FromSlash(dir))) {
+			return fmt.Errorf("%s is a Python project, and the broker runs Python only from its root-owned toolchain; run `rtmx broker provision-python --python-root <relocatable python> --requirements <hash-locked file>` first", filepath.Join(root, filepath.FromSlash(dir)))
+		}
 		if name == "" {
 			return fmt.Errorf("no test runner detected in %s; pass the command after --, as in `rtmx broker register -- go test ./...`", filepath.Join(root, filepath.FromSlash(dir)))
 		}
