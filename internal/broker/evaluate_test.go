@@ -45,11 +45,15 @@ func (e *evalEnv) sign(t *testing.T, reqID string, mutate func(*attestation.Payl
 	p := attestation.Payload{
 		RequirementID: reqID, CommitSHA: e.sha, Command: "make test",
 		OutputHash: attestation.HashOutput([]byte("ok")), RepoID: e.repoID,
+		Tier: attestation.TierLocalIsolated,
+		EnvironmentDigest: []attestation.EnvDigest{
+			{Kind: "argv", Digest: attestation.HashArgv([]string{"make", "test"})},
+		},
 	}
 	if mutate != nil {
 		mutate(&p)
 	}
-	rec, err := attestation.Sign(e.priv, p)
+	rec, err := attestation.SignV2(e.priv, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,9 +123,10 @@ func TestEvaluateRejectionReasons(t *testing.T) {
 		reason Reason
 	}{
 		{"forged signature", func(t *testing.T, e *evalEnv) {
+			realKeyID := attestation.KeyID(e.priv.Public().(ed25519.PublicKey))
 			_, other, _ := ed25519.GenerateKey(rand.Reader)
-			e.priv = other // signs with a key the published public key does not match
-			e.sign(t, "REQ-A-001", nil)
+			e.priv = other // claims the published key_id but signs with a different key
+			e.sign(t, "REQ-A-001", func(p *attestation.Payload) { p.KeyID = realKeyID })
 		}, ReasonBadSignature},
 		{"legacy v1 record without repo id", func(t *testing.T, e *evalEnv) {
 			e.sign(t, "REQ-A-001", func(p *attestation.Payload) { p.RepoID = "" })

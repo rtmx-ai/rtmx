@@ -28,6 +28,7 @@ func main() {
 		maxOutputBytes   = flag.Int("max-output-bytes", broker.DefaultMaxOutputBytes, "maximum combined stdout/stderr bytes captured per run")
 		maxRunSpaceBytes = flag.Int64("max-runspace-bytes", broker.DefaultMaxRunSpaceBytes, "maximum total bytes inside per-run snapshot directory")
 		maxRunSpaceFiles = flag.Int("max-runspace-files", broker.DefaultMaxRunSpaceFiles, "maximum total filesystem entries inside per-run snapshot directory")
+		allowLocalDev    = flag.Bool("allow-local-dev", false, "opt into local-dev execution tier (permits 0755/0775 host tools while keeping rtmx-runner key isolation; stamps tier: local-dev)")
 	)
 	var command multiFlag
 	flag.Var(&command, "command", "fixed broker-owned test argv for every repo (repeatable; fleet pin; excludes --registry)")
@@ -65,6 +66,7 @@ func main() {
 		MaxOutputBytes:      *maxOutputBytes,
 		MaxRunSpaceBytes:    *maxRunSpaceBytes,
 		MaxRunSpaceFiles:    *maxRunSpaceFiles,
+		AllowLocalDev:       *allowLocalDev,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "verify: %v\n", err)

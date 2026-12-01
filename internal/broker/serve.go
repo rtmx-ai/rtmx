@@ -85,6 +85,10 @@ type ServeConfig struct {
 	// MaxRunSpaceFiles caps runSpace entry count per run; zero means
 	// DefaultMaxRunSpaceFiles (REQ-MONO-077b).
 	MaxRunSpaceFiles int
+	// AllowLocalDev opts the daemon into the local-dev execution tier for all
+	// runs (retaining rtmx-runner key isolation, stamping tier: local-dev).
+	// Administrator-only daemon flag (REQ-MONO-077f).
+	AllowLocalDev bool
 }
 
 // LoadKey reads an ed25519 private key (64 bytes) from path.
@@ -189,6 +193,7 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 				MaxOutputBytes:   cfg.MaxOutputBytes,
 				MaxRunSpaceBytes: cfg.MaxRunSpaceBytes,
 				MaxRunSpaceFiles: cfg.MaxRunSpaceFiles,
+				LocalDev:         cfg.AllowLocalDev,
 			}
 			if cfg.RegistryDir != "" {
 				runCfg.Registry = &Registry{Dir: cfg.RegistryDir}

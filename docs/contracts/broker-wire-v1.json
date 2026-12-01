@@ -201,12 +201,26 @@
           }
         },
         "attestation": {
-          "$ref": "https://rtmx.ai/contracts/verification-attestation-v1.json"
+          "oneOf": [
+            {
+              "$ref": "https://rtmx.ai/contracts/verification-attestation-v1.json"
+            },
+            {
+              "$ref": "https://rtmx.ai/contracts/verification-attestation-v2.json"
+            }
+          ]
         },
         "attestations": {
           "type": "array",
           "items": {
-            "$ref": "https://rtmx.ai/contracts/verification-attestation-v1.json"
+            "oneOf": [
+              {
+                "$ref": "https://rtmx.ai/contracts/verification-attestation-v1.json"
+              },
+              {
+                "$ref": "https://rtmx.ai/contracts/verification-attestation-v2.json"
+              }
+            ]
           }
         },
         "output": {

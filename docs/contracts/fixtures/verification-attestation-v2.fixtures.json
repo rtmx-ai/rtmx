@@ -1,0 +1,146 @@
+{
+  "description": "Signed rtmx.attestation/v2 fixture records shared between Go and rtmx-sync. Regenerate with RTMX_UPDATE_FIXTURES=1 go test ./internal/attestation -run TestFixtureV2.",
+  "public_key": "vgRmDqPUPIsli29GMAy4Gpl5/N5+dW+hA3BsyDjT50U=",
+  "records": [
+    {
+      "name": "v2 local-isolated with argv and env digests",
+      "expect": "valid",
+      "record": {
+        "requirement_id": "REQ-MONO-077d",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "go test -count=1 ./...",
+        "output_hash": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "signature": "hLhwokWN+9dFrbFtwc7raPYHzTYoZbLv+eD29MzEq7Me6Gln3AVZnVK7qd6jcEsOm5wHNPqGeEQ0LT6gTQ9LCw==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+        "project_dir": "rtmx",
+        "schema": "rtmx.attestation/v2",
+        "tier": "local-isolated",
+        "key_id": "ed25519:1ccde549bab1e229",
+        "environment_digest": [
+          {
+            "kind": "argv",
+            "digest": "sha256:ef69b82aa3691e86d83bda43844600891375451a3d3ea67e1b78736f7e9a5706"
+          },
+          {
+            "kind": "env",
+            "name": "runner.env",
+            "digest": "sha256:c5ff71b57533b16ef1794bcb171358eea8da62758c4e78e9038b520c434f6127"
+          }
+        ]
+      }
+    },
+    {
+      "name": "v2 local-dev with shell metacharacters and tool digest",
+      "expect": "valid",
+      "record": {
+        "requirement_id": "REQ-MONO-077d",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "cd rtmx \u0026\u0026 go test ./... \u003e /dev/null",
+        "output_hash": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "signature": "zcp5dQngBwJMCFKNWnaer4NxZ+syKhijoqa4aq3uiZq6nIfy6Gy1GUH4k4a9PtZltJZGSB4zz9p3cqnYSkyfAA==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+        "project_dir": "rtmx",
+        "schema": "rtmx.attestation/v2",
+        "tier": "local-dev",
+        "key_id": "ed25519:1ccde549bab1e229",
+        "environment_digest": [
+          {
+            "kind": "argv",
+            "digest": "sha256:8ed2370a4d4e6d8269de23af499ef9c8f48cf20c3a9a2dde1a6810a63d772d77"
+          },
+          {
+            "kind": "env",
+            "name": "runner.env",
+            "digest": "sha256:c5ff71b57533b16ef1794bcb171358eea8da62758c4e78e9038b520c434f6127"
+          },
+          {
+            "kind": "tool",
+            "name": "go",
+            "digest": "sha256:e06ad94ce4edab6e2b3345626483749c80edbe1c29f513b25b776a29cb522b96"
+          }
+        ]
+      }
+    },
+    {
+      "name": "v2 with tampered tier",
+      "expect": "invalid",
+      "record": {
+        "requirement_id": "REQ-MONO-077d",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "go test -count=1 ./...",
+        "output_hash": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "signature": "hLhwokWN+9dFrbFtwc7raPYHzTYoZbLv+eD29MzEq7Me6Gln3AVZnVK7qd6jcEsOm5wHNPqGeEQ0LT6gTQ9LCw==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+        "project_dir": "rtmx",
+        "schema": "rtmx.attestation/v2",
+        "tier": "ci",
+        "key_id": "ed25519:1ccde549bab1e229",
+        "environment_digest": [
+          {
+            "kind": "argv",
+            "digest": "sha256:ef69b82aa3691e86d83bda43844600891375451a3d3ea67e1b78736f7e9a5706"
+          },
+          {
+            "kind": "env",
+            "name": "runner.env",
+            "digest": "sha256:c5ff71b57533b16ef1794bcb171358eea8da62758c4e78e9038b520c434f6127"
+          }
+        ]
+      }
+    },
+    {
+      "name": "v2 with tampered env digest",
+      "expect": "invalid",
+      "record": {
+        "requirement_id": "REQ-MONO-077d",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "go test -count=1 ./...",
+        "output_hash": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "signature": "hLhwokWN+9dFrbFtwc7raPYHzTYoZbLv+eD29MzEq7Me6Gln3AVZnVK7qd6jcEsOm5wHNPqGeEQ0LT6gTQ9LCw==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+        "project_dir": "rtmx",
+        "schema": "rtmx.attestation/v2",
+        "tier": "local-isolated",
+        "key_id": "ed25519:1ccde549bab1e229",
+        "environment_digest": [
+          {
+            "kind": "argv",
+            "digest": "sha256:ef69b82aa3691e86d83bda43844600891375451a3d3ea67e1b78736f7e9a5706"
+          },
+          {
+            "kind": "env",
+            "name": "runner.env",
+            "digest": "sha256:9d9fb201146ef71b8c96891042e1ff7262d4919730bd43ae90f5d6ead30bebf8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "v3 schema this reader does not know",
+      "expect": "unsupported_schema",
+      "record": {
+        "requirement_id": "REQ-MONO-077d",
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "command": "go test -count=1 ./...",
+        "output_hash": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "signature": "hLhwokWN+9dFrbFtwc7raPYHzTYoZbLv+eD29MzEq7Me6Gln3AVZnVK7qd6jcEsOm5wHNPqGeEQ0LT6gTQ9LCw==",
+        "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+        "project_dir": "rtmx",
+        "schema": "rtmx.attestation/v3",
+        "tier": "local-isolated",
+        "key_id": "ed25519:1ccde549bab1e229",
+        "environment_digest": [
+          {
+            "kind": "argv",
+            "digest": "sha256:ef69b82aa3691e86d83bda43844600891375451a3d3ea67e1b78736f7e9a5706"
+          },
+          {
+            "kind": "env",
+            "name": "runner.env",
+            "digest": "sha256:c5ff71b57533b16ef1794bcb171358eea8da62758c4e78e9038b520c434f6127"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -31,6 +31,15 @@ type Runner struct {
 	Source  string
 	// Name is the catalog entry that matched (empty for registry entries).
 	Name string
+	// LocalDev enables the admin-opted-in local-dev execution tier for this
+	// project (REQ-MONO-077f). Key isolation via rtmx-runner remains active.
+	LocalDev bool
+}
+
+// RegisterOptions configures optional administrator-only settings on a
+// registered project entry.
+type RegisterOptions struct {
+	LocalDev bool
 }
 
 // DefaultRegistryDir is the admin-owned directory of per-project verification
@@ -59,8 +68,9 @@ type registryEntry struct {
 	// Dir is the project directory relative to the repository root. Absent in
 	// entries written before project directories existed: those mean the root
 	// (REQ-MONO-073c).
-	Dir     string   `json:"dir,omitempty"`
-	Command []string `json:"command"`
+	Dir      string   `json:"dir,omitempty"`
+	Command  []string `json:"command"`
+	LocalDev bool     `json:"local_dev,omitempty"`
 }
 
 func checkRepoID(id string) error {
@@ -112,6 +122,12 @@ func (r Registry) Register(id string, command []string) error {
 // RegisterProject records command for project dir inside repo id. The CLI
 // calls it only from an elevated `rtmx broker register`.
 func (r Registry) RegisterProject(id, dir string, command []string) error {
+	return r.RegisterProjectWithOptions(id, dir, command, RegisterOptions{})
+}
+
+// RegisterProjectWithOptions records command and admin-only options for project
+// dir inside repo id.
+func (r Registry) RegisterProjectWithOptions(id, dir string, command []string, opts RegisterOptions) error {
 	if err := checkRepoID(id); err != nil {
 		return err
 	}
@@ -124,7 +140,13 @@ func (r Registry) RegisterProject(id, dir string, command []string) error {
 	if err := os.MkdirAll(r.Dir, 0o755); err != nil {
 		return err
 	}
-	body, err := json.MarshalIndent(registryEntry{Schema: RegistrySchemaV1, RepoID: id, Dir: dir, Command: command}, "", "  ")
+	body, err := json.MarshalIndent(registryEntry{
+		Schema:   RegistrySchemaV1,
+		RepoID:   id,
+		Dir:      dir,
+		Command:  command,
+		LocalDev: opts.LocalDev,
+	}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -248,7 +270,7 @@ func (r Registry) Resolve(id, dir string) (Runner, error) {
 	if len(e.Command) == 0 || strings.TrimSpace(e.Command[0]) == "" {
 		return Runner{}, fmt.Errorf("broker: registry entry %s has no command", path)
 	}
-	return Runner{Command: e.Command, Dir: e.Dir, Source: SourceRegistry}, nil
+	return Runner{Command: e.Command, Dir: e.Dir, Source: SourceRegistry, LocalDev: e.LocalDev}, nil
 }
 
 func unregistered(id, dir string) error {

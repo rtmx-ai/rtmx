@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rtmx.ai/contracts/verification-attestation-v2.json",
+  "title": "RTMX Verification Attestation v2",
+  "description": "A signed proof that a verifier executed a configured test command at a commit under an explicit execution tier, trust-root key_id, and typed canonical environment_digest (REQ-MONO-077d). The Ed25519 signature covers requirement_id, commit_sha, command, output_hash, optional repo_id and project_dir, schema (rtmx.attestation/v2), tier, key_id, and sorted environment_digest entries. Records using v0 (no schema) or v1 (rtmx.attestation/v1) remain readable as tier legacy; older 2.1.x readers reject v2 records cleanly as unsupported_schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "requirement_id",
+    "commit_sha",
+    "command",
+    "output_hash",
+    "signature",
+    "schema",
+    "tier",
+    "key_id",
+    "environment_digest"
+  ],
+  "properties": {
+    "requirement_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "commit_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "command": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Configured test command the verifier executed."
+    },
+    "output_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of the command output, lowercase hex."
+    },
+    "signature": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Ed25519 signature over the canonical JSON payload, standard base64."
+    },
+    "repo_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "Repository identity: SHA of the repository's root commit (REQ-MONO-072i)."
+    },
+    "project_dir": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
+      "description": "Project directory relative to the repository root (REQ-MONO-073c)."
+    },
+    "schema": {
+      "type": "string",
+      "const": "rtmx.attestation/v2",
+      "description": "Record schema marker covered by the signature."
+    },
+    "tier": {
+      "type": "string",
+      "enum": [
+        "ci",
+        "local-container",
+        "local-isolated",
+        "local-dev"
+      ],
+      "description": "Signed execution assurance tier. Must not exceed the signing key_id's maximum authorized tier in the trust-root keyring (REQ-MONO-077k)."
+    },
+    "key_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._:/-]{1,128}$",
+      "description": "Identifier of the signing trust-root key (default: ed25519:<first-16-hex-of-sha256-pubkey>)."
+    },
+    "environment_digest": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Typed canonical hashes of everything affecting test execution (argv, admin env, resolved tool, lockfile set, OCI image digest, policy, broker version), sorted by (kind, name, digest).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "digest"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "argv",
+              "env",
+              "tool",
+              "lockfile",
+              "image",
+              "policy",
+              "broker"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "requirement_id": "REQ-MONO-077d",
+      "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+      "command": "go test -count=1 ./...",
+      "output_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "repo_id": "3e4e769338c395da497f2f09fb7b2ecb467d9b80",
+      "project_dir": "rtmx",
+      "schema": "rtmx.attestation/v2",
+      "tier": "local-isolated",
+      "key_id": "ed25519:0123456789abcdef",
+      "environment_digest": [
+        {
+          "kind": "argv",
+          "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "kind": "env",
+          "name": "runner.env",
+          "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    }
+  ]
+}
