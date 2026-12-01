@@ -1,7 +1,6 @@
 package broker
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/rtmx-ai/rtmx/internal/attestation"
 )
@@ -42,6 +42,20 @@ type Config struct {
 	// RunAs, when set, is the account every repository-controlled process runs
 	// as. It requires a submitted snapshot (REQ-MONO-076b).
 	RunAs *RunAs
+	// RunTimeout bounds execution time per run; zero means DefaultRunTimeout
+	// (REQ-MONO-077b).
+	RunTimeout time.Duration
+	// MaxOutputBytes caps combined stdout/stderr per run; zero means
+	// DefaultMaxOutputBytes (REQ-MONO-077b).
+	MaxOutputBytes int
+	// MaxRunSpaceBytes caps total regular-file bytes inside runSpace during a
+	// run; zero means DefaultMaxRunSpaceBytes (REQ-MONO-077b).
+	MaxRunSpaceBytes int64
+	// MaxRunSpaceFiles caps total filesystem entries inside runSpace during a
+	// run; zero means DefaultMaxRunSpaceFiles (REQ-MONO-077b).
+	MaxRunSpaceFiles int
+	// quotaPollPeriod overrides the runSpace quota polling interval (tests only).
+	quotaPollPeriod time.Duration
 }
 
 // GateResult is the structural quality outcome for a run (REQ-MONO-064e).
@@ -219,31 +233,30 @@ func (c Config) Run(req Request) (*Result, error) {
 	if fi, err := os.Stat(runDir); err != nil || !fi.IsDir() {
 		return nil, fmt.Errorf("broker: project directory %q does not exist in the snapshot", runner.Dir)
 	}
-	env, err := runnerEnv(stateDir, runner.Env, c.RunAs)
+	env, err := runnerEnv(stateDir, runner.Env, c.RunAs, c.Trust)
 	if err != nil {
 		return nil, err
 	}
 	argv := append([]string{}, runner.Command...)
-	exe, err := lookPathTrusted(argv[0], envValue(env, "PATH"), c.Trust)
+	// Search the full broker PATH via lookPathTrusted so a tool that exists
+	// only in an untrusted directory reports "not trustworthy" rather than
+	// "not found", while the child's env carries only trusted PATH entries.
+	exe, err := lookPathTrusted(argv[0], runnerPath(), c.Trust)
 	if err != nil {
 		return nil, err
 	}
-	if c.Trust != nil && filepath.IsAbs(exe) {
-		if err := c.Trust.CheckPath("tool", exe); err != nil {
-			return nil, err
-		}
+	if err := validateExecutable(exe, runDir, envValue(env, "PATH"), c.Trust); err != nil {
+		return nil, err
 	}
-	cmdExec := exec.Command(exe, argv[1:]...)
-	cmdExec.Dir = runDir
-	cmdExec.SysProcAttr = c.RunAs.sysProcAttr()
-	cmdExec.Env = env
-	var buf bytes.Buffer
-	cmdExec.Stdout = &buf
-	cmdExec.Stderr = &buf
-	runErr := cmdExec.Run()
-	out := buf.Bytes()
-	if runErr != nil {
-		return nil, fmt.Errorf("broker: configured command failed: %w\n%s", runErr, out)
+	out, err := runCommandBounded(exe, argv[1:], runDir, env, c.RunAs, runLimits{
+		Timeout:          c.RunTimeout,
+		MaxOutputBytes:   c.MaxOutputBytes,
+		MaxRunSpaceBytes: c.MaxRunSpaceBytes,
+		MaxRunSpaceFiles: c.MaxRunSpaceFiles,
+		quotaPollPeriod:  c.quotaPollPeriod,
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	outHash := attestation.HashOutput(out)

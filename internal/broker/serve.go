@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/rtmx-ai/rtmx/internal/attestation"
 )
@@ -73,6 +74,17 @@ type ServeConfig struct {
 	// AllowSameUserRunner is the explicit opt-out for single-user machines:
 	// repository code then runs as the key owner and can read the key.
 	AllowSameUserRunner bool
+	// RunTimeout bounds each run; zero means DefaultRunTimeout (REQ-MONO-077b).
+	RunTimeout time.Duration
+	// MaxOutputBytes caps combined output per run; zero means
+	// DefaultMaxOutputBytes (REQ-MONO-077b).
+	MaxOutputBytes int
+	// MaxRunSpaceBytes caps runSpace disk usage per run; zero means
+	// DefaultMaxRunSpaceBytes (REQ-MONO-077b).
+	MaxRunSpaceBytes int64
+	// MaxRunSpaceFiles caps runSpace entry count per run; zero means
+	// DefaultMaxRunSpaceFiles (REQ-MONO-077b).
+	MaxRunSpaceFiles int
 }
 
 // LoadKey reads an ed25519 private key (64 bytes) from path.
@@ -168,11 +180,15 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 				return
 			}
 			runCfg := Config{
-				WorkDir: cfg.WorkDir,
-				Command: cfg.Command,
-				Key:     key,
-				RunAs:   runAs,
-				Trust:   trust,
+				WorkDir:          cfg.WorkDir,
+				Command:          cfg.Command,
+				Key:              key,
+				RunAs:            runAs,
+				Trust:            trust,
+				RunTimeout:       cfg.RunTimeout,
+				MaxOutputBytes:   cfg.MaxOutputBytes,
+				MaxRunSpaceBytes: cfg.MaxRunSpaceBytes,
+				MaxRunSpaceFiles: cfg.MaxRunSpaceFiles,
 			}
 			if cfg.RegistryDir != "" {
 				runCfg.Registry = &Registry{Dir: cfg.RegistryDir}

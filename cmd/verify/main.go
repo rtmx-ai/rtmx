@@ -16,14 +16,18 @@ import (
 
 func main() {
 	var (
-		socket   = flag.String("socket", broker.DefaultBrokerSocket(), "unix socket path")
-		key      = flag.String("key", broker.DefaultPackagePaths().KeyPath, "ed25519 private key path")
-		workdir  = flag.String("workdir", "/var/lib/rtmx/work", "directory for per-run snapshots")
-		registry = flag.String("registry", "", "admin-owned directory of per-project verification commands (registry mode)")
-		catalog  = flag.String("catalog", "", "admin-owned directory of default runners for projects with no registry entry (registry mode only)")
-		regOnly  = flag.Bool("registry-only", false, "disable the catalog: only registered projects verify")
-		runner   = flag.String("runner-user", "", "unprivileged account that executes repository code; the daemon must run as root to drop to it")
-		unsafe   = flag.Bool("unsafe-same-user-runner", false, "run repository code as the key owner (it can read the signing key); single-user machines only")
+		socket           = flag.String("socket", broker.DefaultBrokerSocket(), "unix socket path")
+		key              = flag.String("key", broker.DefaultPackagePaths().KeyPath, "ed25519 private key path")
+		workdir          = flag.String("workdir", "/var/lib/rtmx/work", "directory for per-run snapshots")
+		registry         = flag.String("registry", "", "admin-owned directory of per-project verification commands (registry mode)")
+		catalog          = flag.String("catalog", "", "admin-owned directory of default runners for projects with no registry entry (registry mode only)")
+		regOnly          = flag.Bool("registry-only", false, "disable the catalog: only registered projects verify")
+		runner           = flag.String("runner-user", "", "unprivileged account that executes repository code; the daemon must run as root to drop to it")
+		unsafe           = flag.Bool("unsafe-same-user-runner", false, "run repository code as the key owner (it can read the signing key); single-user machines only")
+		runTimeout       = flag.Duration("run-timeout", broker.DefaultRunTimeout, "maximum duration for a single verification run")
+		maxOutputBytes   = flag.Int("max-output-bytes", broker.DefaultMaxOutputBytes, "maximum combined stdout/stderr bytes captured per run")
+		maxRunSpaceBytes = flag.Int64("max-runspace-bytes", broker.DefaultMaxRunSpaceBytes, "maximum total bytes inside per-run snapshot directory")
+		maxRunSpaceFiles = flag.Int("max-runspace-files", broker.DefaultMaxRunSpaceFiles, "maximum total filesystem entries inside per-run snapshot directory")
 	)
 	var command multiFlag
 	flag.Var(&command, "command", "fixed broker-owned test argv for every repo (repeatable; fleet pin; excludes --registry)")
@@ -57,6 +61,10 @@ func main() {
 
 		RunnerUser:          *runner,
 		AllowSameUserRunner: *unsafe,
+		RunTimeout:          *runTimeout,
+		MaxOutputBytes:      *maxOutputBytes,
+		MaxRunSpaceBytes:    *maxRunSpaceBytes,
+		MaxRunSpaceFiles:    *maxRunSpaceFiles,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "verify: %v\n", err)

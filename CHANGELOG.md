@@ -3,6 +3,35 @@
 All notable changes to RTMX are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+## [2.1.3] - 2026-12-01
+
+### Removed
+
+- `rtmx broker provision-python` (added in 2.1.1) is withdrawn. The broker no longer
+  installs or chooses a language interpreter; a repository provides its own toolchain
+  and dependencies, and registers its own test command. Registering a Python project
+  without a command now asks for the repository's command after `--` without pointing
+  users at an untracked working-tree `.venv`.
+
+### Security
+
+- Strict runner `PATH` and environment hardening (`REQ-GO-099` / `REQ-MONO-077a`):
+  when `TrustPolicy` is active, `runnerEnv` filters untrusted directories out of
+  `PATH`, refuses `PATH`, `LD_*`, `DYLD_*`, `DEVELOPER_DIR`, and `GOTOOLCHAIN`
+  overrides in `runner.Env`, rejects relative `argv[0]` values or symlinks escaping
+  the per-run snapshot, validates `#!` shebang interpreters (including `/usr/bin/env`),
+  and verifies the backing binary behind macOS `/usr/bin` Xcode shims.
+- Broker execution bounds and runner containment (`REQ-GO-100` / `REQ-MONO-077b`):
+  enforces daemon-configured run timeout (`--run-timeout`, default 10m), combined
+  stdout/stderr byte cap (`--max-output-bytes`, default 16 MiB), per-run snapshot
+  disk and entry-count quotas (`--max-runspace-bytes`, `--max-runspace-files`), and
+  process-group plus UID-wide `rtmx-runner` cleanup on every exit, failing closed
+  without signing an attestation on any breach.
+- Added cross-project broker CLI traceability (`REQ-GO-095` through `REQ-GO-100`)
+  linked to `REQ-MONO-076b..e` and `REQ-MONO-077a..b`.
+
 ## [2.1.2] - 2026-11-30
 
 ### Fixed
