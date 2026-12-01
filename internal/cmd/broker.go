@@ -120,8 +120,16 @@ specific command instead.`,
 	register.Flags().String("repo", "", "repository to register (default: current directory)")
 	register.Flags().String("subdir", "", "project directory inside the repository (default: where --repo sits in the repository)")
 	register.Flags().Bool("workspace", false, "register every project listed in the workspace with one elevation")
+	register.Flags().Bool("local-dev", false, "opt this project into the local-dev tier (permits 0755/0775 host tools while keeping rtmx-runner key isolation; stamps tier: local-dev)")
 	status.Flags().StringVar(&brokerCatalogDir, "catalog-dir", "", "default-runner catalog directory (default: "+broker.DefaultCatalogDir()+")")
-	root.AddCommand(install, upgrade, status, register)
+	rotateKey := &cobra.Command{
+		Use:   "rotate-key",
+		Short: "Rotate the daemon signing key and mark the previous key revoked in machine policy (requires administrator)",
+		RunE:  runBrokerRotateKey,
+	}
+	rotateKey.Flags().String("key", broker.DefaultPackagePaths().KeyPath, "daemon private key path")
+	rotateKey.Flags().String("policy", broker.DefaultPolicyPath(), "machine policy/keyring path")
+	root.AddCommand(install, upgrade, status, register, rotateKey)
 	return root
 }
 
@@ -259,6 +267,7 @@ func runBrokerRegister(cmd *cobra.Command, args []string) error {
 		}
 		argv = append([]string{name}, rest...)
 	}
+	localDev, _ := cmd.Flags().GetBool("local-dev")
 	if brokerRegistryDir == "" && !broker.IsPrivileged() {
 		exe, err := os.Executable()
 		if err != nil {
@@ -268,6 +277,9 @@ func runBrokerRegister(cmd *cobra.Command, args []string) error {
 		if subdir != "" {
 			elevated = append(elevated, "--subdir", subdir)
 		}
+		if localDev {
+			elevated = append(elevated, "--local-dev")
+		}
 		elevated = append(elevated, "--")
 		elevated = append(elevated, argv...)
 		if err := broker.ElevateOS(elevated); err != nil {
@@ -276,13 +288,38 @@ func runBrokerRegister(cmd *cobra.Command, args []string) error {
 		}
 		return nil
 	}
-	if err := (broker.Registry{Dir: registryDirOrDefault()}).RegisterProject(id, dir, argv); err != nil {
+	if err := (broker.Registry{Dir: registryDirOrDefault()}).RegisterProjectWithOptions(id, dir, argv, broker.RegisterOptions{LocalDev: localDev}); err != nil {
 		return err
 	}
 	if dir == "" {
 		cmd.Printf("registered %s: %s\n", id, strings.Join(argv, " "))
 	} else {
 		cmd.Printf("registered %s (project %s): %s\n", id, dir, strings.Join(argv, " "))
+	}
+	return nil
+}
+
+func runBrokerRotateKey(cmd *cobra.Command, _ []string) error {
+	keyPath, _ := cmd.Flags().GetString("key")
+	policyPath, _ := cmd.Flags().GetString("policy")
+	if keyPath == broker.DefaultPackagePaths().KeyPath && !broker.IsPrivileged() {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		if err := broker.ElevateOS([]string{exe, "broker", "rotate-key", "--key", keyPath, "--policy", policyPath}); err != nil {
+			return fmt.Errorf("%w\n(rotate-key needs administrator rights; run: sudo rtmx broker rotate-key)", err)
+		}
+		return nil
+	}
+	oldID, newID, err := broker.RotateKey(keyPath, broker.PublicKeyPath(keyPath), policyPath)
+	if err != nil {
+		return err
+	}
+	if oldID != "" {
+		cmd.Printf("rotated signing key: revoked %s, activated %s (policy: %s)\n", oldID, newID, policyPath)
+	} else {
+		cmd.Printf("initialized signing key: activated %s (policy: %s)\n", newID, policyPath)
 	}
 	return nil
 }

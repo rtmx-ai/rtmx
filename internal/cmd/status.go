@@ -199,10 +199,12 @@ type statusJSONReferences struct {
 }
 
 type statusJSONAttestation struct {
-	Mode       string         `json:"mode"`
-	Attested   int            `json:"attested"`
-	Unattested int            `json:"unattested"`
-	Reasons    map[string]int `json:"reasons,omitempty"`
+	Mode           string         `json:"mode"`
+	Attested       int            `json:"attested"`
+	Unattested     int            `json:"unattested"`
+	ByTier         map[string]int `json:"by_tier,omitempty"`
+	Reasons        map[string]int `json:"reasons,omitempty"`
+	PolicyWarnings []string       `json:"policy_warnings,omitempty"`
 }
 
 func displayStatusJSON(cmd *cobra.Command, db *database.Database, cfg *config.Config, att *attestationReport, refRep *referenceReport) error {
@@ -232,11 +234,17 @@ func displayStatusJSON(cmd *cobra.Command, db *database.Database, cfg *config.Co
 		for r, n := range att.Summary.ByReason {
 			reasons[string(r)] = n
 		}
+		byTier := map[string]int{}
+		for t, n := range att.Summary.ByTier {
+			byTier[string(t)] = n
+		}
 		result.Attestation = &statusJSONAttestation{
-			Mode:       string(att.Mode),
-			Attested:   att.Summary.Attested,
-			Unattested: att.Summary.Unattested,
-			Reasons:    reasons,
+			Mode:           string(att.Mode),
+			Attested:       att.Summary.Attested,
+			Unattested:     att.Summary.Unattested,
+			ByTier:         byTier,
+			Reasons:        reasons,
+			PolicyWarnings: att.Summary.PolicyWarnings,
 		}
 	}
 

@@ -20,9 +20,11 @@ import (
 // the field sets compared in both directions so drift fails the build.
 
 const (
-	wireContract        = "broker-wire-v1.json"
-	attestationContract = "verification-attestation-v1.json"
-	attestationID       = "https://rtmx.ai/contracts/verification-attestation-v1.json"
+	wireContract          = "broker-wire-v1.json"
+	attestationContract   = "verification-attestation-v1.json"
+	attestationID         = "https://rtmx.ai/contracts/verification-attestation-v1.json"
+	attestationV2Contract = "verification-attestation-v2.json"
+	attestationV2ID       = "https://rtmx.ai/contracts/verification-attestation-v2.json"
 )
 
 func contractFile(t *testing.T, name string) []byte {
@@ -42,7 +44,11 @@ func contractFile(t *testing.T, name string) []byte {
 func wireSchemas(t *testing.T, wire []byte) (request, response *jsonschema.Schema) {
 	t.Helper()
 	c := jsonschema.NewCompiler()
-	for name, raw := range map[string][]byte{attestationID: contractFile(t, attestationContract), "wire.json": wire} {
+	for name, raw := range map[string][]byte{
+		attestationID:   contractFile(t, attestationContract),
+		attestationV2ID: contractFile(t, attestationV2Contract),
+		"wire.json":     wire,
+	} {
 		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 		if err != nil {
 			t.Fatal(err)

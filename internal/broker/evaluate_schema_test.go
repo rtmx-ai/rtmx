@@ -37,18 +37,27 @@ func TestEvaluateReportsEachRecordsSchemaVersion(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-075c")
 
 	e := newEvalEnv(t)
-	e.sign(t, "REQ-NEW-001", nil)   // stamped by Sign: v1
-	e.signRaw(t, "REQ-OLD-001", "") // a pre-marker signer: legacy v0
+	e.sign(t, "REQ-V2-001", nil)                      // stamped by SignV2: v2
+	e.signRaw(t, "REQ-NEW-001", attestation.SchemaV1) // v1 signer
+	e.signRaw(t, "REQ-OLD-001", "")                   // a pre-marker signer: legacy v0
 	db := dbWith(t, map[string]database.Status{
+		"REQ-V2-001":  database.StatusComplete,
 		"REQ-NEW-001": database.StatusComplete,
 		"REQ-OLD-001": database.StatusComplete,
 	})
-	got, sum := e.evaluator(ModeRequired).Evaluate(db)
-	if sum.Attested != 2 {
-		t.Fatalf("both schemas must count as attested: %+v", sum)
+	pol := SingleKeyPolicy(e.priv.Public().(ed25519.PublicKey))
+	pol.AcceptedTiers = append(DefaultAcceptedTiers(), attestation.TierLegacy)
+	ev := e.evaluator(ModeRequired)
+	ev.Policy = pol
+	got, sum := ev.Evaluate(db)
+	if sum.Attested != 3 {
+		t.Fatalf("all three schemas must count when legacy is explicitly permitted: %+v", sum)
+	}
+	if v := got["REQ-V2-001"].SchemaVersion; v != 2 {
+		t.Errorf("v2 record schema version = %d, want 2", v)
 	}
 	if v := got["REQ-NEW-001"].SchemaVersion; v != 1 {
-		t.Errorf("new record schema version = %d, want 1", v)
+		t.Errorf("v1 record schema version = %d, want 1", v)
 	}
 	if v := got["REQ-OLD-001"].SchemaVersion; v != 0 {
 		t.Errorf("legacy record schema version = %d, want 0", v)
@@ -59,7 +68,7 @@ func TestEvaluateRefusesUnknownSchemaWithItsOwnReason(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-075c")
 
 	e := newEvalEnv(t)
-	e.signRaw(t, "REQ-FUT-001", "rtmx.attestation/v2")
+	e.signRaw(t, "REQ-FUT-001", "rtmx.attestation/v3")
 	db := dbWith(t, map[string]database.Status{"REQ-FUT-001": database.StatusComplete})
 	got, _ := e.evaluator(ModeRequired).Evaluate(db)
 	r := got["REQ-FUT-001"]

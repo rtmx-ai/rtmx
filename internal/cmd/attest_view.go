@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/rtmx-ai/rtmx/internal/attestation"
 	"github.com/rtmx-ai/rtmx/internal/broker"
@@ -38,14 +40,20 @@ func newEvaluator(cfg *config.Config, projectDir, dbPath string) (broker.Evaluat
 	if err != nil {
 		return broker.Evaluator{}, err
 	}
+	var reqTiers []attestation.Tier
+	for _, t := range cfg.RTMX.Verify.AcceptedTiers {
+		reqTiers = append(reqTiers, attestation.Tier(t))
+	}
 	return broker.Evaluator{
-		ProjectDir:    projectDir,
-		Store:         attestation.Store{Dir: attestationDir(dbPath)},
-		PublicKeyPath: os.Getenv(envVerifierPubKey),
-		RegistryDir:   os.Getenv(envVerifierRegistry),
-		CatalogDir:    os.Getenv(broker.EnvVerifierCatalog),
-		Mode:          mode,
-		Exempt:        refs.IsParent,
+		ProjectDir:     projectDir,
+		Store:          attestation.Store{Dir: attestationDir(dbPath)},
+		PublicKeyPath:  os.Getenv(envVerifierPubKey),
+		PolicyPath:     os.Getenv(broker.EnvVerifierPolicy),
+		RegistryDir:    os.Getenv(envVerifierRegistry),
+		CatalogDir:     os.Getenv(broker.EnvVerifierCatalog),
+		Mode:           mode,
+		RequestedTiers: reqTiers,
+		Exempt:         refs.IsParent,
 	}, nil
 }
 
@@ -62,10 +70,28 @@ func applyAttestationView(cfg *config.Config, projectDir, dbPath string, db *dat
 	return rep, nil
 }
 
-// printAttestationSummary prints a short, actionable summary. It prints
-// nothing when every COMPLETE row is attested or there are none.
+// printAttestationSummary prints tier breakdowns, policy warnings, and an
+// actionable summary for unattested COMPLETE rows.
 func printAttestationSummary(cmd *cobra.Command, rep *attestationReport) {
-	if rep == nil || rep.Summary.Unattested == 0 {
+	if rep == nil {
+		return
+	}
+	for _, w := range rep.Summary.PolicyWarnings {
+		cmd.Printf("\n%s %s\n", output.Color("Policy warning:", output.Yellow), w)
+	}
+	if len(rep.Summary.ByTier) > 0 {
+		tiers := make([]string, 0, len(rep.Summary.ByTier))
+		for t := range rep.Summary.ByTier {
+			tiers = append(tiers, string(t))
+		}
+		sort.Strings(tiers)
+		var parts []string
+		for _, t := range tiers {
+			parts = append(parts, fmt.Sprintf("%s=%d", t, rep.Summary.ByTier[attestation.Tier(t)]))
+		}
+		cmd.Printf("\nAttested tiers: %s\n", strings.Join(parts, ", "))
+	}
+	if rep.Summary.Unattested == 0 {
 		return
 	}
 	total := rep.Summary.Attested + rep.Summary.Unattested

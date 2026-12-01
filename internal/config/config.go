@@ -79,6 +79,10 @@ type VerifyConfig struct {
 	// Attestation selects how COMPLETE rows without a verifier attestation are
 	// treated: "advisory" (default; report) or "required" (count as PARTIAL).
 	Attestation string `yaml:"attestation,omitempty"`
+	// AcceptedTiers optionally narrows the administrator's accepted_tiers policy
+	// (e.g. requiring ["ci"] only). It can never loosen past machine/org policy
+	// (REQ-MONO-077e).
+	AcceptedTiers []string `yaml:"accepted_tiers,omitempty"`
 }
 
 // ShouldWarnStale returns true if staleness warnings are enabled (default: true).
