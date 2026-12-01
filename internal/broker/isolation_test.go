@@ -15,6 +15,7 @@ import (
 
 func TestDaemonRefusesToStartWithoutARunnerAccount(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-076b")
+	rtmx.Req(t, "REQ-GO-095")
 
 	for name, cfg := range map[string]ServeConfig{
 		"registry": {RegistryDir: "/etc/rtmx/projects.d"},

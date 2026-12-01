@@ -10,7 +10,7 @@ import (
 
 // standardToolDirs are searched after the daemon's own PATH so a launchd or
 // systemd unit with a minimal PATH still finds the usual toolchain locations.
-var standardToolDirs = []string{GoToolchainBin, PythonToolchainBin, "/usr/local/bin", "/opt/homebrew/bin", "/usr/local/go/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"}
+var standardToolDirs = []string{GoToolchainBin, "/usr/local/bin", "/opt/homebrew/bin", "/usr/local/go/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"}
 
 // runSpace is the state of one run: the snapshot, HOME, caches, and temp. It
 // is created for the run and removed when the run ends, so nothing a run
@@ -73,14 +73,51 @@ func runnerPath() string {
 	return strings.Join(parts, string(filepath.ListSeparator))
 }
 
+// filterTrustedPath drops any PATH entry that fails trust.CheckPath, so in
+// strict mode child processes (sh -c, make, go invoking git/cc) can never
+// resolve developer-writable binaries from PATH (REQ-MONO-077a).
+func filterTrustedPath(pathList string, trust *TrustPolicy) string {
+	if trust == nil {
+		return pathList
+	}
+	var kept []string
+	for _, dir := range filepath.SplitList(pathList) {
+		if dir == "" {
+			continue
+		}
+		if err := trust.CheckPath("path", dir); err != nil {
+			continue
+		}
+		kept = append(kept, dir)
+	}
+	return strings.Join(kept, string(filepath.ListSeparator))
+}
+
+// isDeniedExtraEnv reports whether a registry or catalog Env entry attempts to
+// override a security-critical loader, toolchain, or PATH variable
+// (REQ-MONO-077a).
+func isDeniedExtraEnv(name string) bool {
+	u := strings.ToUpper(name)
+	switch u {
+	case "PATH", "DEVELOPER_DIR", "GOTOOLCHAIN":
+		return true
+	}
+	return strings.HasPrefix(u, "LD_") || strings.HasPrefix(u, "DYLD_")
+}
+
 // runnerEnv builds the complete environment for a runner. Nothing is inherited
 // from the client or from the daemon process except the daemon's PATH:
 // HOME, caches, and temp live under state, and extra (from the registry or
-// catalog entry, both admin-owned) is applied last (REQ-MONO-073e).
-func runnerEnv(state string, extra map[string]string, as *RunAs) ([]string, error) {
+// catalog entry, both admin-owned) is applied last (REQ-MONO-073e). Under a
+// TrustPolicy, untrusted directories are stripped from PATH and security-
+// sensitive variables are denied in extra (REQ-MONO-077a).
+func runnerEnv(state string, extra map[string]string, as *RunAs, trust *TrustPolicy) ([]string, error) {
 	for k := range extra {
 		if k == "" || strings.ContainsAny(k, "=\x00") {
 			return nil, fmt.Errorf("broker: invalid environment variable name %q", k)
+		}
+		if isDeniedExtraEnv(k) {
+			return nil, fmt.Errorf("broker: environment variable %q may not be overridden by a runner entry", k)
 		}
 	}
 	dirs := map[string]string{
@@ -99,7 +136,7 @@ func runnerEnv(state string, extra map[string]string, as *RunAs) ([]string, erro
 			return nil, err
 		}
 	}
-	env := map[string]string{"PATH": runnerPath(), "LANG": "C.UTF-8"}
+	env := map[string]string{"PATH": filterTrustedPath(runnerPath(), trust), "LANG": "C.UTF-8"}
 	for k, v := range dirs {
 		env[k] = v
 	}
@@ -189,4 +226,90 @@ func lookPathTrusted(file, pathList string, trust *TrustPolicy) (string, error) 
 		return "", firstErr
 	}
 	return "", fmt.Errorf("broker: %q not found on the broker's PATH", file)
+}
+
+// validateExecutable enforces TrustPolicy on the resolved executable
+// (REQ-MONO-077a):
+//   - Absolute executables must pass TrustPolicy (owner, ancestors, symlinks),
+//     plus shebang interpreter and macOS /usr/bin Xcode-shim checks.
+//   - Relative executables (in-commit repo scripts such as ./scripts/test.sh)
+//     must resolve strictly inside runDir with no symlink escape out of the
+//     snapshot, and any shebang interpreter they name must pass TrustPolicy.
+func validateExecutable(exe, runDir, pathList string, trust *TrustPolicy) error {
+	if trust == nil {
+		return nil
+	}
+	if !filepath.IsAbs(exe) {
+		resolved, err := resolveInside(runDir, exe)
+		if err != nil {
+			return fmt.Errorf("broker: relative executable %q: %w", exe, err)
+		}
+		return checkShebang(resolved, pathList, trust)
+	}
+	if err := trust.CheckPath("tool", exe); err != nil {
+		return err
+	}
+	if err := checkShebang(exe, pathList, trust); err != nil {
+		return err
+	}
+	if target, isShim, err := resolveShimTarget(exe); isShim {
+		if err != nil {
+			return fmt.Errorf("broker: could not resolve shim target for %s: %w", exe, err)
+		}
+		if target == "" {
+			return fmt.Errorf("broker: empty shim target for %s", exe)
+		}
+		if err := trust.CheckPath("tool shim target", target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkShebang(exe, pathList string, trust *TrustPolicy) error {
+	interp, arg, ok := parseShebang(exe)
+	if !ok {
+		return nil
+	}
+	if err := trust.CheckPath("tool interpreter", interp); err != nil {
+		return err
+	}
+	// "#!/usr/bin/env <tool>" delegates to PATH: check the delegated tool too.
+	if filepath.Base(interp) == "env" && arg != "" && !strings.HasPrefix(arg, "-") {
+		resolved, err := lookPathTrusted(arg, pathList, trust)
+		if err != nil {
+			return fmt.Errorf("broker: shebang env target %q: %w", arg, err)
+		}
+		if err := trust.CheckPath("tool interpreter", resolved); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// parseShebang reads the first 512 bytes of exe and returns the interpreter
+// path and optional first argument when the file starts with "#!".
+func parseShebang(exe string) (interp, arg string, ok bool) {
+	f, err := os.Open(exe)
+	if err != nil {
+		return "", "", false
+	}
+	defer func() { _ = f.Close() }()
+	buf := make([]byte, 512)
+	n, _ := f.Read(buf)
+	if n < 3 || buf[0] != '#' || buf[1] != '!' {
+		return "", "", false
+	}
+	line := string(buf[2:n])
+	if i := strings.IndexAny(line, "\r\n"); i >= 0 {
+		line = line[:i]
+	}
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return "", "", false
+	}
+	if len(fields) >= 2 {
+		return fields[0], fields[1], true
+	}
+	return fields[0], "", true
 }

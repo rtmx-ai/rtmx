@@ -38,6 +38,7 @@ func leftovers(t *testing.T, dir string) []string {
 
 func TestEachRunStartsWithEmptyStateAndLeavesNone(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-076c")
+	rtmx.Req(t, "REQ-GO-096")
 	skipWindowsPack(t)
 
 	// Fails when HOME already holds something, so a second run sees a clean slate

@@ -20,6 +20,7 @@ var nobodyTrusted = &TrustPolicy{TrustedUIDs: []uint32{4242424}}
 
 func TestRunRefusesADeveloperOwnedToolAndExecutesNothing(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-076d")
+	rtmx.Req(t, "REQ-GO-097")
 	skipWindowsPack(t)
 	skipIfNoOwners(t)
 

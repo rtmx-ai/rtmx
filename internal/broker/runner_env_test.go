@@ -81,10 +81,10 @@ func TestRunnerResolvesArgv0FromBrokerPath(t *testing.T) {
 func TestRunnerEnvRejectsMalformedEntries(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-073e")
 
-	if _, err := runnerEnv(t.TempDir(), map[string]string{"": "x"}, nil); err == nil {
+	if _, err := runnerEnv(t.TempDir(), map[string]string{"": "x"}, nil, nil); err == nil {
 		t.Fatal("empty variable name accepted")
 	}
-	if _, err := runnerEnv(t.TempDir(), map[string]string{"A=B": "x"}, nil); err == nil {
+	if _, err := runnerEnv(t.TempDir(), map[string]string{"A=B": "x"}, nil, nil); err == nil {
 		t.Fatal("variable name containing = accepted")
 	}
 }
