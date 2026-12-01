@@ -112,6 +112,10 @@ func isDeniedExtraEnv(name string) bool {
 // TrustPolicy, untrusted directories are stripped from PATH and security-
 // sensitive variables are denied in extra (REQ-MONO-077a).
 func runnerEnv(state string, extra map[string]string, as *RunAs, trust *TrustPolicy) ([]string, error) {
+	return runnerEnvForMode(state, extra, as, trust, false)
+}
+
+func runnerEnvForMode(state string, extra map[string]string, as *RunAs, trust *TrustPolicy, localDev bool) ([]string, error) {
 	for k := range extra {
 		if k == "" || strings.ContainsAny(k, "=\x00") {
 			return nil, fmt.Errorf("broker: invalid environment variable name %q", k)
@@ -136,7 +140,11 @@ func runnerEnv(state string, extra map[string]string, as *RunAs, trust *TrustPol
 			return nil, err
 		}
 	}
-	env := map[string]string{"PATH": filterTrustedPath(runnerPath(), trust), "LANG": "C.UTF-8"}
+	pathVal := filterTrustedPath(runnerPath(), trust)
+	if localDev {
+		pathVal = filterLocalDevPath(runnerPath())
+	}
+	env := map[string]string{"PATH": pathVal, "LANG": "C.UTF-8"}
 	for k, v := range dirs {
 		env[k] = v
 	}

@@ -54,6 +54,10 @@ type Config struct {
 	// MaxRunSpaceFiles caps total filesystem entries inside runSpace during a
 	// run; zero means DefaultMaxRunSpaceFiles (REQ-MONO-077b).
 	MaxRunSpaceFiles int
+	// LocalDev opts the daemon into the local-dev execution tier (permits
+	// 0755/0775 host tools while keeping rtmx-runner key isolation, and stamps
+	// tier: "local-dev"). Administrator-configured only (REQ-MONO-077f).
+	LocalDev bool
 	// quotaPollPeriod overrides the runSpace quota polling interval (tests only).
 	quotaPollPeriod time.Duration
 }
@@ -233,20 +237,40 @@ func (c Config) Run(req Request) (*Result, error) {
 	if fi, err := os.Stat(runDir); err != nil || !fi.IsDir() {
 		return nil, fmt.Errorf("broker: project directory %q does not exist in the snapshot", runner.Dir)
 	}
-	env, err := runnerEnv(stateDir, runner.Env, c.RunAs, c.Trust)
+	localDev := c.LocalDev || runner.LocalDev
+	tier := attestation.TierLocalIsolated
+	if localDev {
+		tier = attestation.TierLocalDev
+	}
+
+	env, err := runnerEnvForMode(stateDir, runner.Env, c.RunAs, c.Trust, localDev)
 	if err != nil {
 		return nil, err
 	}
 	argv := append([]string{}, runner.Command...)
-	// Search the full broker PATH via lookPathTrusted so a tool that exists
-	// only in an untrusted directory reports "not trustworthy" rather than
-	// "not found", while the child's env carries only trusted PATH entries.
-	exe, err := lookPathTrusted(argv[0], runnerPath(), c.Trust)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateExecutable(exe, runDir, envValue(env, "PATH"), c.Trust); err != nil {
-		return nil, err
+	var exe string
+	if localDev {
+		exe, err = lookPathIn(argv[0], filterLocalDevPath(runnerPath()))
+		if err != nil {
+			return nil, fmt.Errorf("broker: tool %q not found on PATH: %w", argv[0], err)
+		}
+		if err := checkLocalDevExecutable(exe, c.RunAs); err != nil {
+			return nil, err
+		}
+	} else {
+		// Search the full broker PATH via lookPathTrusted so a tool that exists
+		// only in an untrusted directory reports "not trustworthy" rather than
+		// "not found", while the child's env carries only trusted PATH entries.
+		exe, err = lookPathTrusted(argv[0], runnerPath(), c.Trust)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateExecutable(exe, runDir, envValue(env, "PATH"), c.Trust); err != nil {
+			return nil, err
+		}
+		if err := diagnoseRunnerAccess(exe, c.RunAs); err != nil {
+			return nil, err
+		}
 	}
 	out, err := runCommandBounded(exe, argv[1:], runDir, env, c.RunAs, runLimits{
 		Timeout:          c.RunTimeout,
@@ -260,15 +284,18 @@ func (c Config) Run(req Request) (*Result, error) {
 	}
 
 	outHash := attestation.HashOutput(out)
+	envDigests := buildEnvironmentDigests(argv, runner.Env, exe, tier)
 	recs := make([]*attestation.Record, 0, len(ids))
 	for _, id := range ids {
-		rec, err := attestation.Sign(c.Key, attestation.Payload{
-			RequirementID: id,
-			CommitSHA:     sha,
-			Command:       strings.Join(runner.Command, " "),
-			OutputHash:    outHash,
-			RepoID:        req.RepoID,
-			ProjectDir:    projectDir,
+		rec, err := attestation.SignV2(c.Key, attestation.Payload{
+			RequirementID:     id,
+			CommitSHA:         sha,
+			Command:           strings.Join(runner.Command, " "),
+			OutputHash:        outHash,
+			RepoID:            req.RepoID,
+			ProjectDir:        projectDir,
+			Tier:              tier,
+			EnvironmentDigest: envDigests,
 		})
 		if err != nil {
 			return nil, err
@@ -276,6 +303,21 @@ func (c Config) Run(req Request) (*Result, error) {
 		recs = append(recs, rec)
 	}
 	return &Result{Attestation: recs[0], Attestations: recs, Output: out}, nil
+}
+
+func buildEnvironmentDigests(argv []string, extraEnv map[string]string, exe string, tier attestation.Tier) []attestation.EnvDigest {
+	toolDigest := attestation.HashDigest([]byte(exe))
+	if fi, err := os.Stat(exe); err == nil && fi.Mode().IsRegular() && fi.Size() <= 64<<20 {
+		if raw, rerr := os.ReadFile(exe); rerr == nil {
+			toolDigest = attestation.HashDigest(raw)
+		}
+	}
+	return []attestation.EnvDigest{
+		{Kind: "argv", Digest: attestation.HashArgv(argv)},
+		{Kind: "env", Name: "runner.env", Digest: attestation.HashEnvMap(extraEnv)},
+		{Kind: "policy", Name: "execution_tier", Digest: attestation.HashDigest([]byte("tier=" + string(tier)))},
+		{Kind: "tool", Name: filepath.Base(exe), Digest: toolDigest},
+	}
 }
 
 func envValue(env []string, key string) string {

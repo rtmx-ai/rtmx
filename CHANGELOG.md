@@ -5,6 +5,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-01
+
+### Added
+
+- Attestation schema v2 (`rtmx.attestation/v2`, `REQ-GO-101` / `REQ-MONO-077d`):
+  the verification broker now signs `tier` (`ci`, `local-container`,
+  `local-isolated`, `local-dev`), `key_id`, and sorted typed `environment_digest`
+  entries (`argv`, `env`, `tool`, `policy`, `lockfile`, `image`, `broker`).
+  Older 2.1.x readers reject v2 cleanly as `unsupported_schema`.
+- Trust-root keyring and machine policy (`/etc/rtmx/policy.json`,
+  `rtmx.keyring/v1`, `REQ-GO-102` / `REQ-MONO-077k`): binds each `key_id` to
+  its Ed25519 public key, maximum authorized tier ceiling, active/revoked status,
+  and scope (`local`, `org`, `ci`). Refuses tier spoofing (`tier_exceeds_key_ceiling`),
+  revoked keys (`key_revoked`), and developer-writable policy files (`untrusted_policy`).
+- `rtmx broker rotate-key` (`REQ-GO-103` / `REQ-MONO-077l`): rotates the daemon
+  signing key and marks the previous public key `revoked` in the machine policy
+  file. Pre-v2 (v0/v1) attestations now rank as tier `legacy` strictly below all
+  v2 tiers and are excluded from default `verify.attestation: required` mode.
+- Anti-downgrade `accepted_tiers` evaluation and key-scoped command cross-check
+  (`REQ-GO-104` / `REQ-MONO-077e`): repo `rtmx.yaml` (`verify.accepted_tiers`)
+  may tighten accepted tiers but can never loosen past administrator policy
+  (emitting a warning instead). Local `expectedCommand` cross-checking applies
+  only to local keys so CI/org attestations verify cleanly on laptops with
+  different local commands. `rtmx status` and `rtmx status --json` now report
+  attested counts broken down by tier (`by_tier`).
+- Administrator opt-in `local-dev` execution tier (`--allow-local-dev` on the
+  daemon or `rtmx broker register --local-dev`, `REQ-GO-105` / `REQ-MONO-077f`):
+  preserves `rtmx-runner` key isolation while permitting `0755`/`0775` host
+  tools (such as Homebrew), stamps signed `tier: local-dev`, rejects
+  world-writable executables, and diagnoses inaccessible `0750`/`0700` home
+  directories without recommending `chmod 755 ~`.
+
 ## [2.1.3] - 2026-12-01
 
 ### Removed
