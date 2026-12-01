@@ -104,7 +104,7 @@ func TestUnknownNewerSchemaIsRefusedWithARemedy(t *testing.T) {
 	// A future signer: it signs bytes that include a marker this reader does
 	// not know. The signature is genuine; the reader must still refuse to
 	// interpret a record it cannot parse completely.
-	p.Schema = "rtmx.attestation/v2"
+	p.Schema = "rtmx.attestation/v3"
 	body, err := CanonicalJSON(p)
 	if err != nil {
 		t.Fatal(err)

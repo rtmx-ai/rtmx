@@ -72,9 +72,13 @@ func must(t *testing.T, err error) {
 
 func (f *attestFixture) attest(t *testing.T, reqID string) {
 	t.Helper()
-	rec, err := attestation.Sign(f.priv, attestation.Payload{
+	rec, err := attestation.SignV2(f.priv, attestation.Payload{
 		RequirementID: reqID, CommitSHA: f.sha, Command: "make test",
 		OutputHash: attestation.HashOutput([]byte("ok")), RepoID: f.repoID,
+		Tier: attestation.TierLocalIsolated,
+		EnvironmentDigest: []attestation.EnvDigest{
+			{Kind: "argv", Digest: attestation.HashArgv([]string{"make", "test"})},
+		},
 	})
 	must(t, err)
 	must(t, attestation.Store{Dir: filepath.Join(filepath.Dir(f.dbPath), "attestations")}.Save(*rec))

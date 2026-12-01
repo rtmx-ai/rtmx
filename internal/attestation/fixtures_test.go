@@ -79,7 +79,7 @@ func buildFixture(t *testing.T) fixtureFile {
 
 	future := withProject
 	future.Schema = "rtmx.attestation/v2"
-	fbody, _ := CanonicalJSON(future)
+	fbody, _ := json.Marshal(future)
 	futureRec := Record{
 		RequirementID: future.RequirementID, CommitSHA: future.CommitSHA, Command: future.Command,
 		OutputHash: future.OutputHash, RepoID: future.RepoID, ProjectDir: future.ProjectDir,
@@ -157,7 +157,9 @@ func TestEveryFixtureRecordVerifiesAsExpected(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range f.Records {
-		err := Verify(ed25519.PublicKey(pub), r.Record)
+		// The v1 fixture models a 2.1.x (v0/v1-only) reader so the v2 record
+		// in verification-attestation-v1.fixtures.json stays unsupported_schema.
+		err := VerifyV1Only(ed25519.PublicKey(pub), r.Record)
 		switch r.Expect {
 		case "valid":
 			if err != nil {

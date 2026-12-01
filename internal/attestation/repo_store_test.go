@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/rtmx-ai/rtmx/pkg/rtmx"
@@ -91,7 +92,7 @@ func TestStoreSaveLoadRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got == nil || *got != *rec {
+	if got == nil || !reflect.DeepEqual(*got, *rec) {
 		t.Fatalf("loaded = %+v, want %+v", got, rec)
 	}
 }
