@@ -85,6 +85,10 @@ type ServeConfig struct {
 	// MaxRunSpaceFiles caps runSpace entry count per run; zero means
 	// DefaultMaxRunSpaceFiles (REQ-MONO-077b).
 	MaxRunSpaceFiles int
+	// MaxMemoryBytes sets Linux cgroup memory.max; zero means DefaultMaxMemoryBytes.
+	MaxMemoryBytes int64
+	// MaxPIDs sets Linux cgroup pids.max; zero means DefaultMaxPIDs.
+	MaxPIDs int
 	// AllowLocalDev opts the daemon into the local-dev execution tier for all
 	// runs (retaining rtmx-runner key isolation, stamping tier: local-dev).
 	// Administrator-only daemon flag (REQ-MONO-077f).
@@ -193,6 +197,8 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 				MaxOutputBytes:   cfg.MaxOutputBytes,
 				MaxRunSpaceBytes: cfg.MaxRunSpaceBytes,
 				MaxRunSpaceFiles: cfg.MaxRunSpaceFiles,
+				MaxMemoryBytes:   cfg.MaxMemoryBytes,
+				MaxPIDs:          cfg.MaxPIDs,
 				LocalDev:         cfg.AllowLocalDev,
 			}
 			if cfg.RegistryDir != "" {
