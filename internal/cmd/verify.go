@@ -89,6 +89,7 @@ func init() {
 	verifyCmd.Flags().BoolVar(&verifyDryRun, "dry-run", false, "show changes without updating")
 	verifyCmd.Flags().BoolVar(&verifyAllowUnknownRef, "allow-unknown-reference", false, "record COMPLETE for a test reference in a language rtmx cannot check (recorded in the row's notes; never overrides a missing file or function)")
 	verifyCmd.Flags().BoolVar(&verifyAttest, "attest", false, "obtain verifier attestations for newly COMPLETE requirements and back-fill existing COMPLETE rows (may prompt once to enable the broker)")
+	verifyCmd.Flags().BoolVar(&verifyAirgap, "airgap", false, "use only the local broker for attestation; never dial outbound network (REQ-MONO-069i; also RTMX_AIRGAP=1 or verify.airgap)")
 	verifyCmd.Flags().BoolVarP(&verifyVerbose, "verbose", "v", false, "verbose output")
 	verifyCmd.Flags().BoolVar(&verifyForce, "force", false, "override fail threshold for this invocation")
 	verifyCmd.Flags().StringVar(&verifyCommand, "command", "", "custom test command (default: go test -json)")
