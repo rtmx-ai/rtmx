@@ -134,7 +134,7 @@ func TestAttestWarnsWhenTheDaemonIsOlder(t *testing.T) {
 	brokerNoticeWriter = &notice
 	t.Cleanup(func() { brokerNoticeWriter = old })
 
-	_ = attestRequirements(f.dir, f.dbPath, []string{"REQ-X-001"}, false)
+	_ = attestRequirements(f.dir, f.dbPath, []string{"REQ-X-001"}, false, false)
 	if !strings.Contains(notice.String(), "rtmx broker upgrade") {
 		t.Fatalf("verify should warn about the older daemon and name the repair; got %q", notice.String())
 	}
@@ -150,7 +150,7 @@ func TestAttestIsSilentWhenTheDaemonMatches(t *testing.T) {
 	brokerNoticeWriter = &notice
 	t.Cleanup(func() { brokerNoticeWriter = old })
 
-	_ = attestRequirements(f.dir, f.dbPath, []string{"REQ-X-001"}, false)
+	_ = attestRequirements(f.dir, f.dbPath, []string{"REQ-X-001"}, false, false)
 	if notice.Len() != 0 {
 		t.Fatalf("no notice expected for a matching daemon, got %q", notice.String())
 	}

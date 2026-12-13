@@ -87,7 +87,7 @@ func TestRelativeToolsFromTheSnapshotAreNotTrustChecked(t *testing.T) {
 }
 
 func TestRegistryAndCatalogAreCheckedForOwnerAndAncestors(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076d")
+	rtmx.Req(t, "REQ-MONO-076d") // AC3: admin registry/catalog dirs checked for owner and write bits
 	skipIfNoOwners(t)
 
 	id, _, _ := runFixture(t)

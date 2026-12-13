@@ -81,7 +81,7 @@ if cat %[1]s/verify.key >/dev/null 2>&1; then echo "key=LEAKED"; else echo "key=
 }
 
 func TestIsolationCodeUnderTestCannotReadTheSigningKey(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076b")
+	rtmx.Req(t, "REQ-MONO-076b") // AC1: inverted PoC — key path denied under runner
 	skipWindowsPack(t)
 	as := needRoot(t)
 
