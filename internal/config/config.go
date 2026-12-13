@@ -79,6 +79,9 @@ type VerifyConfig struct {
 	// Attestation selects how COMPLETE rows without a verifier attestation are
 	// treated: "advisory" (default; report) or "required" (count as PARTIAL).
 	Attestation string `yaml:"attestation,omitempty"`
+	// Airgap forces verify to use only the local broker and never dial outbound
+	// network for attestation (REQ-MONO-069i). Also enabled by RTMX_AIRGAP=1.
+	Airgap bool `yaml:"airgap,omitempty"`
 	// AcceptedTiers optionally narrows the administrator's accepted_tiers policy
 	// (e.g. requiring ["ci"] only). It can never loosen past machine/org policy
 	// (REQ-MONO-077e).
