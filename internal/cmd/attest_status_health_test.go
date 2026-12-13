@@ -60,7 +60,8 @@ func runStatusJSONIn(t *testing.T, dir string) (statusJSONOutput, map[string]any
 }
 
 func TestStatusRequiredModeDoesNotCountUnattestedComplete(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-072i")
+	rtmx.Req(t, "REQ-MONO-072i") // AC2: unattested COMPLETE reads as PARTIAL in status/health
+	rtmx.Req(t, "REQ-MONO-069f") // AC1: missing attestation → not COMPLETE
 
 	f := newAttestFixture(t, "required")
 	f.writeDB(t, map[string]string{"REQ-A-001": "COMPLETE", "REQ-A-002": "COMPLETE"})
@@ -79,6 +80,30 @@ func TestStatusRequiredModeDoesNotCountUnattestedComplete(t *testing.T) {
 	reasons, _ := att["reasons"].(map[string]any)
 	if reasons["no_attestation"] != float64(1) {
 		t.Fatalf("reasons = %v", reasons)
+	}
+}
+
+func TestStatusRequiredModeCountsVerifiedAttestation(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-069f") // AC2: verifying signature → COMPLETE
+
+	f := newAttestFixture(t, "required")
+	f.writeDB(t, map[string]string{"REQ-OK-001": "COMPLETE", "REQ-BAD-001": "COMPLETE"})
+	f.attest(t, "REQ-OK-001")
+	// Corrupt the second row's attestation so the signature fails verification.
+	badPath := filepath.Join(filepath.Dir(f.dbPath), "attestations", "REQ-BAD-001.json")
+	must(t, os.MkdirAll(filepath.Dir(badPath), 0o755))
+	must(t, os.WriteFile(badPath, []byte(`{"requirement_id":"REQ-BAD-001","commit_sha":"deadbeef","command":"make test","output_hash":"00","signature":"AAAA","schema":"rtmx.attestation/v2","tier":"local-isolated","key_id":"x","environment_digest":[]}`+"\n"), 0o644))
+
+	st, raw, _ := runStatusJSONIn(t, f.dir)
+	if st.Complete != 1 || st.Partial != 1 {
+		t.Fatalf("complete=%d partial=%d, want 1 verified COMPLETE and 1 failed-signature PARTIAL", st.Complete, st.Partial)
+	}
+	att, ok := raw["attestation"].(map[string]any)
+	if !ok {
+		t.Fatalf("status --json lacks attestation object: %v", raw)
+	}
+	if att["attested"] != float64(1) || att["unattested"] != float64(1) {
+		t.Fatalf("attestation = %v", att)
 	}
 }
 

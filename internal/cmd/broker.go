@@ -129,7 +129,7 @@ specific command instead.`,
 	}
 	rotateKey.Flags().String("key", broker.DefaultPackagePaths().KeyPath, "daemon private key path")
 	rotateKey.Flags().String("policy", broker.DefaultPolicyPath(), "machine policy/keyring path")
-	root.AddCommand(install, upgrade, status, register, rotateKey)
+	root.AddCommand(install, upgrade, status, register, rotateKey, newBrokerCIAttestCmd())
 	return root
 }
 
