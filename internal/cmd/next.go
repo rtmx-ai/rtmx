@@ -63,11 +63,15 @@ func runNext(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
-	dbPath := cfg.DatabasePath(cwd)
+	root := config.ProjectRoot(cwd)
+	dbPath := cfg.DatabasePath(root)
 	db, err := database.Load(dbPath)
 	if err != nil {
 		return fmt.Errorf("failed to load database: %w", err)
 	}
+
+	// COMPLETE without a resolving test reference is PARTIAL for readers (REQ-MONO-072k).
+	_ = applyReferenceView(root, db)
 
 	g := graph.NewGraph(db)
 	webs := g.DetectWebs()
