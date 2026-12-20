@@ -23,7 +23,7 @@ func appendParentUpdates(cmd *cobra.Command, root string, db *database.Database,
 			pending[r.ReqID] = r.NewStatus
 		}
 	}
-	resolver := refs.Resolver{Root: root, Fallbacks: config.WorkspaceRoots(root)}
+	resolver := refs.Resolver{Root: root, Fallbacks: config.ResolverFallbacks(root)}
 	updates := resolver.PlanParentUpdates(db, pending)
 	if len(updates) == 0 {
 		return results

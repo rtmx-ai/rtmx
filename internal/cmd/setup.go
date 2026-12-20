@@ -15,14 +15,14 @@ import (
 )
 
 var (
-	setupDryRun      bool
-	setupMinimal     bool
-	setupForce       bool
-	setupSkipAgents  bool
+	setupDryRun       bool
+	setupMinimal      bool
+	setupForce        bool
+	setupSkipAgents   bool
 	setupSkipMakefile bool
-	setupBranch      bool
-	setupPR          bool
-	setupScaffold    bool
+	setupBranch       bool
+	setupPR           bool
+	setupScaffold     bool
 )
 
 var setupCmd = &cobra.Command{
@@ -299,6 +299,25 @@ RTMX has been integrated into this project for requirements traceability.
 		cmd.Printf("  %s %s\n", output.Color("[CREATE]", output.Green), dbRelPath2)
 		cmd.Printf("  %s %s/SETUP/REQ-INIT-001.md\n", output.Color("[CREATE]", output.Green), reqRelPath2)
 		result.StepsCompleted = append(result.StepsCompleted, "create_rtm")
+	}
+	cmd.Println()
+
+	// Phase 3.5: Register the RTM CSV merge driver (including --minimal).
+	cmd.Println(output.SubHeader("Phase 3.5: CSV Merge Driver", 60))
+	if detection["is_git_repo"].(bool) {
+		if err := registerCSVMergeDriver(cwd, dbRelPath, true, setupDryRun); err != nil {
+			cmd.Printf("  %s Could not register CSV merge driver: %v\n", output.Color("[WARN]", output.Yellow), err)
+			result.Warnings = append(result.Warnings, fmt.Sprintf("CSV merge driver: %v", err))
+		} else if setupDryRun {
+			cmd.Printf("  %s Would register rtmx-csv merge driver\n", output.Color("[SKIP]", output.Dim))
+			result.StepsSkipped = append(result.StepsSkipped, "csv_merge_driver")
+		} else {
+			cmd.Printf("  %s .gitattributes and git config merge.rtmx-csv\n", output.Color("[UPDATE]", output.Green))
+			result.StepsCompleted = append(result.StepsCompleted, "csv_merge_driver")
+		}
+	} else {
+		cmd.Printf("  %s Not a git repository; skip merge driver\n", output.Color("[SKIP]", output.Dim))
+		result.StepsSkipped = append(result.StepsSkipped, "csv_merge_driver")
 	}
 	cmd.Println()
 

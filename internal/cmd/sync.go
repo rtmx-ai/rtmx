@@ -87,8 +87,12 @@ func (r *SyncResult) Summary() string {
 
 var syncCmd = &cobra.Command{
 	Use:   "sync",
-	Short: "Synchronize RTM with Sync rooms or external trackers",
-	Long: `Join a managed Sync room, or sync with GitHub Issues / Jira.
+	Short: "Ongoing collaboration with Sync rooms or external trackers",
+	Long: `Ongoing collaboration: join a managed Sync room, or keep tracker adapters
+in sync with GitHub Issues / Jira.
+
+sync is not a one-shot import. Use rtmx bootstrap --from-* to generate or
+import an RTM. rtmx migrate stays the Python-to-Go compatibility check.
 
 Hosted Sync (default after rtmx login):
   rtmx sync

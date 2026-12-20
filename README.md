@@ -30,13 +30,14 @@ go install github.com/rtmx-ai/rtmx/cmd/rtmx@latest
 Or download a binary from [releases](https://github.com/rtmx-ai/rtmx/releases).
 Release archives include both `rtmx` and the `verify` broker daemon.
 
-The packaged verification broker enables automatically on formula/package
-install and upgrade. If it is still missing, the first `rtmx verify` elevates
-once. Steady-state `rtmx verify` does not prompt:
+The packaged verification broker repairs automatically on formula/package
+install and upgrade, including legacy or unhealthy state. If it is still
+missing, the first `rtmx verify` elevates once. A healthy broker never
+prompts:
 
 ```bash
 rtmx broker status
-# manual / fleet: rtmx broker install --prefix="$(brew --prefix rtmx)"
+# manual / fleet: rtmx broker repair --prefix="$(brew --prefix rtmx)"
 ```
 
 ```bash

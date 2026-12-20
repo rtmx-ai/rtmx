@@ -22,6 +22,10 @@ var migrateCmd = &cobra.Command{
 	Short: "Check and fix project compatibility for Python-to-Go migration",
 	Long: `Validate that an RTMX project is compatible with the Go CLI.
 
+migrate is Python-to-Go compatibility only. It does not import ReqIF or
+Jama/DOORS CSV (those belong on rtmx bootstrap) and it is not Sync
+collaboration (that is rtmx sync).
+
 By default, runs in --check mode which reports issues without making changes.
 Use --fix to automatically resolve compatibility issues.
 
@@ -266,7 +270,23 @@ func checkDatabaseSchema(wd string, dbPath string) migrateCheckResult {
 	}
 
 	expectedColumns := 21
-	if len(header) == expectedColumns {
+	have := map[string]bool{}
+	for _, col := range header {
+		have[strings.ToLower(strings.TrimSpace(col))] = true
+	}
+	standard := []string{
+		"req_id", "category", "subcategory", "requirement_text", "target_value",
+		"test_module", "test_function", "validation_method", "status", "priority",
+		"phase", "notes", "effort_weeks", "dependencies", "blocks", "assignee",
+		"sprint", "started_date", "completed_date", "requirement_file", "external_id",
+	}
+	missing := 0
+	for _, col := range standard {
+		if !have[col] {
+			missing++
+		}
+	}
+	if missing == 0 && len(header) >= expectedColumns {
 		return migrateCheckResult{
 			Name:   "Database schema",
 			Status: "PASS",

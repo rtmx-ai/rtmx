@@ -2,4 +2,6 @@
 # must not rewrite their line endings, or the Windows runners see "drift" that
 # is only CRLF.
 internal/broker/testdata/** -text
+internal/cmd/testdata/** -text
+testdata/host-state/** -text
 docs/contracts/** -text
