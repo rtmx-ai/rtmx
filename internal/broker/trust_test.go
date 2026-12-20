@@ -80,7 +80,7 @@ func TestTrustRefusesAnUntrustedOwnerNamingPathAndRemedy(t *testing.T) {
 }
 
 func TestTrustRefusesGroupOrWorldWritableFileAndAncestors(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076d")
+	rtmx.Req(t, "REQ-MONO-076d") // AC1: tool from user-writable directory is refused
 	skipIfNoOwners(t)
 
 	base := t.TempDir()
@@ -112,7 +112,7 @@ func TestTrustRefusesGroupOrWorldWritableFileAndAncestors(t *testing.T) {
 }
 
 func TestTrustFollowsSymlinksAndChecksEveryHop(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076d")
+	rtmx.Req(t, "REQ-MONO-076d") // AC2: user-owned symlink into user-owned prefix is refused
 	skipIfNoOwners(t)
 
 	base := t.TempDir()

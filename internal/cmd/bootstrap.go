@@ -20,6 +20,9 @@ var (
 	bootstrapFromAsana  bool
 	bootstrapFromMonday bool
 	bootstrapFromGitLab bool
+	bootstrapFromJama   string
+	bootstrapFromDoors  string
+	bootstrapFromReqIF  string
 	bootstrapMerge      bool
 	bootstrapDryRun     bool
 	bootstrapPrefix     string
@@ -31,8 +34,17 @@ var bootstrapGetAdapter = getAdapter
 
 var bootstrapCmd = &cobra.Command{
 	Use:   "bootstrap",
-	Short: "Generate initial RTM from project artifacts",
-	Long: `Bootstrap requirements from existing tests or project-management adapters.
+	Short: "One-shot import of requirements from project artifacts",
+	Long: `One-shot import of requirements from existing tests or project-management adapters.
+
+bootstrap writes or merges an RTM database. It is not ongoing collaboration:
+use rtmx sync to join a Sync room or keep tracker adapters current after the
+RTM exists. rtmx migrate stays the Python-to-Go compatibility check and is
+not an ALM import command.
+
+Jama/DOORS CSV import uses bootstrap --from-jama / --from-doors with a CSV
+path. ReqIF 1.2 import uses bootstrap --from-reqif or rtmx reqif import,
+not sync or migrate.
 
 With no --from-* flag on a TTY, opens the same interactive provider picker as
 rtmx link. Non-TTY / CI must pass an explicit --from-* flag.
@@ -45,6 +57,9 @@ Examples:
     rtmx bootstrap --from-asana        # Import from Asana tasks
     rtmx bootstrap --from-monday       # Import from Monday.com boards
     rtmx bootstrap --from-gitlab       # Import from GitLab issues
+    rtmx bootstrap --from-jama export.csv   # Import a Jama CSV export
+    rtmx bootstrap --from-doors export.csv  # Import a DOORS CSV export
+    rtmx bootstrap --from-reqif spec.reqif  # Import a ReqIF 1.2 file
     rtmx bootstrap --from-tests --merge  # Merge with existing RTM`,
 	RunE: runBootstrap,
 }
@@ -56,6 +71,9 @@ func init() {
 	bootstrapCmd.Flags().BoolVar(&bootstrapFromAsana, "from-asana", false, "import from Asana tasks")
 	bootstrapCmd.Flags().BoolVar(&bootstrapFromMonday, "from-monday", false, "import from Monday.com board items")
 	bootstrapCmd.Flags().BoolVar(&bootstrapFromGitLab, "from-gitlab", false, "import from GitLab issues")
+	bootstrapCmd.Flags().StringVar(&bootstrapFromJama, "from-jama", "", "import a Jama CSV export (path)")
+	bootstrapCmd.Flags().StringVar(&bootstrapFromDoors, "from-doors", "", "import a DOORS CSV export (path)")
+	bootstrapCmd.Flags().StringVar(&bootstrapFromReqIF, "from-reqif", "", "import a ReqIF 1.2 file (path)")
 	bootstrapCmd.Flags().BoolVar(&bootstrapMerge, "merge", false, "merge with existing RTM (default: replace)")
 	bootstrapCmd.Flags().BoolVar(&bootstrapDryRun, "dry-run", false, "preview without writing files")
 	bootstrapCmd.Flags().StringVar(&bootstrapPrefix, "prefix", "REQ", "requirement ID prefix")
@@ -81,7 +99,10 @@ func bootstrapSourceSelected() bool {
 		bootstrapFromJira ||
 		bootstrapFromAsana ||
 		bootstrapFromMonday ||
-		bootstrapFromGitLab
+		bootstrapFromGitLab ||
+		bootstrapFromJama != "" ||
+		bootstrapFromDoors != "" ||
+		bootstrapFromReqIF != ""
 }
 
 func runBootstrap(cmd *cobra.Command, args []string) error {
@@ -122,6 +143,33 @@ func runBootstrap(cmd *cobra.Command, args []string) error {
 		// Use defaults if no config
 		cfg = &config.Config{}
 		cfg.RTMX.Database = ".rtmx/database.csv"
+	}
+
+	if bootstrapFromJama != "" {
+		cmd.Printf("%s\n", output.Color("Importing Jama CSV...", output.Bold))
+		if err := importALMCSV(cmd, cwd, cfg, "jama", bootstrapFromJama); err != nil {
+			return err
+		}
+		cmd.Println()
+	}
+	if bootstrapFromDoors != "" {
+		cmd.Printf("%s\n", output.Color("Importing DOORS CSV...", output.Bold))
+		if err := importALMCSV(cmd, cwd, cfg, "doors", bootstrapFromDoors); err != nil {
+			return err
+		}
+		cmd.Println()
+	}
+	if bootstrapFromReqIF != "" {
+		cmd.Printf("%s\n", output.Color("Importing ReqIF...", output.Bold))
+		if err := importReqIF(cmd, cwd, cfg, bootstrapFromReqIF); err != nil {
+			return err
+		}
+		cmd.Println()
+	}
+	if (bootstrapFromJama != "" || bootstrapFromDoors != "" || bootstrapFromReqIF != "") &&
+		!bootstrapFromTests && !bootstrapFromGitHub && !bootstrapFromJira &&
+		!bootstrapFromAsana && !bootstrapFromMonday && !bootstrapFromGitLab {
+		return nil
 	}
 
 	var requirements []BootstrapRequirement

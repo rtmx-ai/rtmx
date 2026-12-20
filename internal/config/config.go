@@ -53,6 +53,10 @@ type RTMXConfig struct {
 	// Completeness configuration for multi-dimensional COMPLETE determination.
 	Completeness CompletenessConfig `yaml:"completeness"`
 
+	// ReqIFStableAttribute is the ReqIF attribute LONG-NAME used as
+	// alm_object_id when FOREIGN-ID is absent. Empty skips this fallback.
+	ReqIFStableAttribute string `yaml:"reqif_stable_attribute,omitempty"`
+
 	// Sync configuration for collaboration.
 	Sync SyncConfig `yaml:"sync"`
 
@@ -79,6 +83,9 @@ type VerifyConfig struct {
 	// Attestation selects how COMPLETE rows without a verifier attestation are
 	// treated: "advisory" (default; report) or "required" (count as PARTIAL).
 	Attestation string `yaml:"attestation,omitempty"`
+	// Airgap forces verify to use only the local broker and never dial outbound
+	// network for attestation (REQ-MONO-069i). Also enabled by RTMX_AIRGAP=1.
+	Airgap bool `yaml:"airgap,omitempty"`
 	// AcceptedTiers optionally narrows the administrator's accepted_tiers policy
 	// (e.g. requiring ["ci"] only). It can never loosen past machine/org policy
 	// (REQ-MONO-077e).
@@ -299,6 +306,11 @@ type SyncConfig struct {
 	Remotes            map[string]SyncRemote `yaml:"remotes"`
 	Grants             []SyncGrant           `yaml:"grants,omitempty"`
 	Adjudication       AdjudicationConfig    `yaml:"adjudication,omitempty"`
+	// URL is the project Sync room endpoint. A non-empty URL or Room marks
+	// the project Sync-connected so Git CSV merge must refuse (REQ-MONO-079a).
+	URL string `yaml:"url,omitempty"`
+	// Room is the project Sync room name when the project is Sync-connected.
+	Room string `yaml:"room,omitempty"`
 }
 
 // AdjudicationConfig contains automated requirement PR adjudication settings.
