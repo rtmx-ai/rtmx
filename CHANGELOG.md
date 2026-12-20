@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- MCP `health` returns additive `project_root`, `db_path`, and `binding_source`
+  (`flag`, `env`, `roots`, `ancestor`). Startup stderr names the same fields
+  (REQ-MONO-071b). Marketplace pack minor bumped for the additive output.
+
 ## [2.2.0] - 2026-12-01
 
 ### Added

@@ -42,7 +42,7 @@ is a **breaking** change (see Semver).
 |------|------|
 | `status` | Completion counts / percentages |
 | `backlog` | Prioritized incomplete requirements |
-| `health` | Database health checks |
+| `health` | Database health checks. Additive output fields: `project_root`, `db_path`, `binding_source` (`flag`, `env`, `roots`, `ancestor`) |
 | `deps` | Dependency info (one req or overview) |
 | `verify` | Run tests; map results to requirements |
 | `markers` | Requirement markers in tests |
@@ -70,6 +70,21 @@ is a **breaking** change (see Semver).
 Input schemas are those advertised in `tools/list` (JSON Schema on each tool).
 Additive optional properties are backward compatible; removing a required
 property or changing a property’s type is breaking.
+
+### Health binding fields (REQ-MONO-071b)
+
+`health` MAY include these additive output fields. Existing clients that
+ignore unknown keys remain compatible. Adding them is a **MINOR** change
+and bumps the marketplace plugin pack minor.
+
+| Field | Meaning |
+|-------|---------|
+| `project_root` | Resolved RTMX project root |
+| `db_path` | Resolved RTM database path |
+| `binding_source` | Which input won: `flag` (`--project`), `env` (`RTMX_PROJECT`), `roots` (MCP roots), or `ancestor` (cwd discovery) |
+
+The stdio server also prints the same three values on stderr at startup
+(and again if a later roots rebind changes them).
 
 ## Semver (CLI ↔ marketplace plugins)
 
