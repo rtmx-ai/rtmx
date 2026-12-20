@@ -19,6 +19,7 @@ var (
 	emitForce    bool
 	emitAll      bool
 	emitAgentsMD bool
+	emitPins     []string
 )
 
 var pluginEmitCmd = &cobra.Command{
@@ -32,13 +33,17 @@ Supported targets: claude, cursor, codex, gemini, windsurf, continue, gastown.
   rtmx plugin emit --agents cursor,codex
   rtmx plugin emit --all --dry-run
   rtmx plugin emit --agents gemini,windsurf,continue --force
+  rtmx plugin emit --agents cursor --pin demo=/work/demo
   rtmx plugin emit --agents codex --agents-md   # optional AGENTS.md nudge
 
 Pack resolution: $RTMX_AGENT_PACK, walk-up plugins/rtmx/mcp.json, then
 the embed shipped with the CLI (must match plugins/rtmx/mcp.json).
 
 Overwrite policy: existing files are left untouched unless --force.
-Dry-run prints paths without writing.`,
+Dry-run prints paths without writing.
+
+Default emit never writes a project cwd. --pin name=dir writes a
+labeled cwd so repair tooling can tell intent from accident.`,
 	RunE: runPluginEmit,
 }
 
@@ -49,6 +54,7 @@ func init() {
 	pluginEmitCmd.Flags().BoolVar(&emitForce, "force", false, "overwrite existing emit outputs")
 	pluginEmitCmd.Flags().BoolVar(&emitAll, "all", false, "emit all targets")
 	pluginEmitCmd.Flags().BoolVar(&emitAgentsMD, "agents-md", false, "also write optional AGENTS.md RTMX nudge (never forced)")
+	pluginEmitCmd.Flags().StringSliceVar(&emitPins, "pin", nil, "labeled project pin name=dir (repeatable)")
 	pluginCmd.AddCommand(pluginEmitCmd)
 	pluginCmd.Short = "Manage schema plugins and emit agent MCP packs"
 	pluginCmd.Long = `Install, list, and remove schema plugins, or emit agent MCP configs.
@@ -119,6 +125,10 @@ func runPluginEmit(cmd *cobra.Command, args []string) error {
 
 	cwd, err := os.Getwd()
 	if err != nil {
+		return err
+	}
+
+	if _, err := parseEmitPins(emitPins); err != nil {
 		return err
 	}
 
@@ -205,8 +215,12 @@ func emitClaude(cmd *cobra.Command, cwd string, srv agentpack.Server) error {
 	dir := filepath.Join(cwd, ".rtmx", "emit", "claude")
 	mcpPath := filepath.Join(dir, "mcp.json")
 	readmePath := filepath.Join(dir, "INSTALL.md")
+	servers, err := emitServers(srv)
+	if err != nil {
+		return err
+	}
 	body, err := json.MarshalIndent(map[string]interface{}{
-		"mcpServers": map[string]agentpack.Server{"rtmx": srv},
+		"mcpServers": jsonMCPServers(servers),
 	}, "", "  ")
 	if err != nil {
 		return err
@@ -230,8 +244,12 @@ Requires rtmx on PATH (brew install rtmx-ai/tap/rtmx).
 
 func emitCursor(cmd *cobra.Command, cwd string, srv agentpack.Server) error {
 	path := filepath.Join(cwd, ".cursor", "mcp.json")
+	servers, err := emitServers(srv)
+	if err != nil {
+		return err
+	}
 	body, err := json.MarshalIndent(map[string]interface{}{
-		"mcpServers": map[string]agentpack.Server{"rtmx": srv},
+		"mcpServers": jsonMCPServers(servers),
 	}, "", "  ")
 	if err != nil {
 		return err
@@ -253,16 +271,28 @@ func emitCodex(cmd *cobra.Command, cwd string, srv agentpack.Server) error {
 		b.WriteString(a)
 	}
 	b.WriteByte('\n')
-	b.WriteString("\n[mcp_servers.rtmx]\n")
-	fmt.Fprintf(&b, "command = %q\n", srv.Command)
-	b.WriteString("args = [")
-	for i, a := range srv.Args {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		fmt.Fprintf(&b, "%q", a)
+	servers, err := emitServers(srv)
+	if err != nil {
+		return err
 	}
-	b.WriteString("]\n")
+	for _, pinned := range servers {
+		b.WriteString("\n[mcp_servers." + pinned.Name + "]\n")
+		fmt.Fprintf(&b, "command = %q\n", pinned.Command)
+		b.WriteString("args = [")
+		for i, a := range pinned.Args {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			fmt.Fprintf(&b, "%q", a)
+		}
+		b.WriteString("]\n")
+		if pinned.Cwd != "" {
+			fmt.Fprintf(&b, "cwd = %q\n", pinned.Cwd)
+		}
+		if pinned.Pin != "" {
+			fmt.Fprintf(&b, "%s = %q\n", agentpack.PinLabelTOML, pinned.Pin)
+		}
+	}
 	cmd.Println("Codex:")
 	readme := filepath.Join(dir, "INSTALL.md")
 	installDoc := "# Codex MCP\n\n```bash\ncodex mcp add rtmx -- rtmx mcp-server --stdio\n```\n\n" +
@@ -310,8 +340,12 @@ func emitGemini(cmd *cobra.Command, cwd string, srv agentpack.Server) error {
 func emitWindsurf(cmd *cobra.Command, cwd string, srv agentpack.Server) error {
 	dir := filepath.Join(cwd, ".rtmx", "emit", "windsurf")
 	path := filepath.Join(dir, "mcp.json")
+	servers, err := emitServers(srv)
+	if err != nil {
+		return err
+	}
 	body, err := json.MarshalIndent(map[string]interface{}{
-		"mcpServers": map[string]agentpack.Server{"rtmx": srv},
+		"mcpServers": jsonMCPServers(servers),
 	}, "", "  ")
 	if err != nil {
 		return err
@@ -333,12 +367,24 @@ func emitContinue(cmd *cobra.Command, cwd string, srv agentpack.Server) error {
 	var b strings.Builder
 	b.WriteString("# Merge under Continue MCP / experimental MCP servers config.\n")
 	b.WriteString("# Shared pack — do not diverge command/args.\n")
+	servers, err := emitServers(srv)
+	if err != nil {
+		return err
+	}
 	b.WriteString("mcpServers:\n")
-	b.WriteString("  - name: rtmx\n")
-	fmt.Fprintf(&b, "    command: %s\n", srv.Command)
-	b.WriteString("    args:\n")
-	for _, a := range srv.Args {
-		fmt.Fprintf(&b, "      - %s\n", a)
+	for _, pinned := range servers {
+		fmt.Fprintf(&b, "  - name: %s\n", pinned.Name)
+		fmt.Fprintf(&b, "    command: %s\n", pinned.Command)
+		b.WriteString("    args:\n")
+		for _, a := range pinned.Args {
+			fmt.Fprintf(&b, "      - %s\n", a)
+		}
+		if pinned.Cwd != "" {
+			fmt.Fprintf(&b, "    cwd: %s\n", pinned.Cwd)
+		}
+		if pinned.Pin != "" {
+			fmt.Fprintf(&b, "    %s: %s\n", agentpack.PinLabelJSON, pinned.Pin)
+		}
 	}
 	readme := "# Continue.dev — RTMX emit\n\nMerge `mcp-rtmx.yaml` into Continue MCP config. Requires rtmx on PATH.\n"
 	cmd.Println("Continue:")

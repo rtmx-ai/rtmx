@@ -6,6 +6,9 @@ on:
     paths:
       - "plugins/**"
       - "internal/agentpack/**"
+      - "internal/cmd/plugin_emit.go"
+      - "internal/cmd/plugin_emit_pin.go"
+      - "internal/cmd/bootstrap_agents.go"
       - "docs/MCP_PUBLIC_CONTRACT.md"
       - "docs/AGENT_PLUGIN_RELEASE.md"
       - ".claude-plugin/**"
@@ -15,6 +18,9 @@ on:
     paths:
       - "plugins/**"
       - "internal/agentpack/**"
+      - "internal/cmd/plugin_emit.go"
+      - "internal/cmd/plugin_emit_pin.go"
+      - "internal/cmd/bootstrap_agents.go"
       - "docs/MCP_PUBLIC_CONTRACT.md"
       - "docs/AGENT_PLUGIN_RELEASE.md"
       - ".claude-plugin/**"
@@ -37,9 +43,9 @@ jobs:
       - uses: actions/checkout@v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@v7.0.0
+        uses: actions/setup-go@v6.5.0
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
 
       - name: Pack / wrapper parity + manifests
         run: go test ./internal/agentpack/ -count=1 -v
@@ -58,12 +64,18 @@ jobs:
           pack = json.loads(Path("plugins/rtmx/mcp.json").read_text())["mcpServers"]["rtmx"]
           assert pack["command"] == "rtmx" and pack["args"] == ["mcp-server", "--stdio"]
           for path in [
+              "plugins/rtmx/mcp.json",
               "plugins/claude-rtmx/.mcp.json",
               "plugins/cursor-rtmx/mcp.json",
               "internal/agentpack/mcp.json",
           ]:
-              got = json.loads(Path(path).read_text())["mcpServers"]["rtmx"]
-              assert got == pack, path
+              servers = json.loads(Path(path).read_text())["mcpServers"]
+              for name, srv in servers.items():
+                  if "cwd" in srv:
+                      raise SystemExit(f"{path} server {name} must not set cwd ({srv.get('cwd')!r}); REQ-MONO-071c")
+              if path != "plugins/rtmx/mcp.json":
+                  got = servers["rtmx"]
+                  assert got == pack, path
           for path in [
               "plugins/claude-rtmx/.claude-plugin/plugin.json",
               "plugins/cursor-rtmx/.cursor-plugin/plugin.json",
@@ -72,6 +84,9 @@ jobs:
               assert m.get("name") and m.get("version") and m.get("description"), path
           print("pack parity OK")
           PY
+
+      - name: Pack files have no absolute cwd (REQ-MONO-071c)
+        run: go test ./internal/agentpack/ -count=1 -run 'TestShippedPackHasNoAbsoluteCwd|TestValidatePackNoCwdFailsOnAbsoluteCwd'
 
       - name: Claude plugin validate (if CLI available)
         continue-on-error: true

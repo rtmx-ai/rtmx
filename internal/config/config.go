@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -53,6 +54,10 @@ type RTMXConfig struct {
 	// Completeness configuration for multi-dimensional COMPLETE determination.
 	Completeness CompletenessConfig `yaml:"completeness"`
 
+	// ReqIFStableAttribute is the ReqIF attribute LONG-NAME used as
+	// alm_object_id when FOREIGN-ID is absent. Empty skips this fallback.
+	ReqIFStableAttribute string `yaml:"reqif_stable_attribute,omitempty"`
+
 	// Sync configuration for collaboration.
 	Sync SyncConfig `yaml:"sync"`
 
@@ -67,6 +72,21 @@ type RTMXConfig struct {
 
 	// VersionPolicy configuration for category-driven version increment rules.
 	VersionPolicy VersionPolicyConfig `yaml:"version_policy"`
+
+	// Workspace lists member projects whose roots also resolve test references
+	// (REQ-MONO-072a).
+	Workspace WorkspaceConfig `yaml:"workspace"`
+}
+
+// WorkspaceConfig is the monorepo/workspace project registry.
+type WorkspaceConfig struct {
+	Projects []WorkspaceProject `yaml:"projects"`
+}
+
+// WorkspaceProject is one member of a workspace.
+type WorkspaceProject struct {
+	Name string `yaml:"name"`
+	Path string `yaml:"path"`
 }
 
 // VerifyConfig contains verification settings.
@@ -79,6 +99,9 @@ type VerifyConfig struct {
 	// Attestation selects how COMPLETE rows without a verifier attestation are
 	// treated: "advisory" (default; report) or "required" (count as PARTIAL).
 	Attestation string `yaml:"attestation,omitempty"`
+	// Airgap forces verify to use only the local broker and never dial outbound
+	// network for attestation (REQ-MONO-069i). Also enabled by RTMX_AIRGAP=1.
+	Airgap bool `yaml:"airgap,omitempty"`
 	// AcceptedTiers optionally narrows the administrator's accepted_tiers policy
 	// (e.g. requiring ["ci"] only). It can never loosen past machine/org policy
 	// (REQ-MONO-077e).
@@ -299,6 +322,11 @@ type SyncConfig struct {
 	Remotes            map[string]SyncRemote `yaml:"remotes"`
 	Grants             []SyncGrant           `yaml:"grants,omitempty"`
 	Adjudication       AdjudicationConfig    `yaml:"adjudication,omitempty"`
+	// URL is the project Sync room endpoint. A non-empty URL or Room marks
+	// the project Sync-connected so Git CSV merge must refuse (REQ-MONO-079a).
+	URL string `yaml:"url,omitempty"`
+	// Room is the project Sync room name when the project is Sync-connected.
+	Room string `yaml:"room,omitempty"`
 }
 
 // AdjudicationConfig contains automated requirement PR adjudication settings.
@@ -632,6 +660,66 @@ func WorkspaceRoots(projectRoot string) []string {
 		return nil
 	}
 	return []string{dir}
+}
+
+// WorkspaceMemberRoots returns absolute directories of workspace.projects
+// listed in the RTMX config at projectRoot. Paths that escape projectRoot
+// are omitted.
+func WorkspaceMemberRoots(projectRoot string) []string {
+	cfg, err := LoadFromDir(projectRoot)
+	if err != nil || cfg == nil {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range cfg.RTMX.Workspace.Projects {
+		rel := strings.TrimSpace(p.Path)
+		if rel == "" {
+			continue
+		}
+		abs := rel
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(projectRoot, filepath.FromSlash(rel))
+		}
+		abs = filepath.Clean(abs)
+		rootAbs, err := filepath.Abs(projectRoot)
+		if err != nil {
+			continue
+		}
+		relToRoot, err := filepath.Rel(rootAbs, abs)
+		if err != nil || relToRoot == ".." || strings.HasPrefix(relToRoot, ".."+string(filepath.Separator)) {
+			continue
+		}
+		if seen[abs] {
+			continue
+		}
+		seen[abs] = true
+		out = append(out, abs)
+	}
+	return out
+}
+
+// ResolverFallbacks is the search list after the project root: enclosing
+// workspace roots, then workspace member roots (REQ-MONO-072a).
+func ResolverFallbacks(projectRoot string) []string {
+	var out []string
+	seen := map[string]bool{filepath.Clean(projectRoot): true}
+	add := func(paths []string) {
+		for _, p := range paths {
+			c := filepath.Clean(p)
+			if seen[c] {
+				continue
+			}
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	add(WorkspaceRoots(projectRoot))
+	add(WorkspaceMemberRoots(projectRoot))
+	for _, ws := range WorkspaceRoots(projectRoot) {
+		add(WorkspaceMemberRoots(ws))
+	}
+	return out
 }
 
 // LoadFromDir loads configuration from the given directory.
