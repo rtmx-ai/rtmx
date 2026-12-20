@@ -29,7 +29,7 @@ type referenceReport struct {
 // checks that report the unresolved rows themselves (health).
 func applyReferenceView(root string, db *database.Database) *referenceReport {
 	rep := &referenceReport{Complete: db.StatusCounts()[database.StatusComplete]}
-	res := refs.Resolver{Root: root, Fallbacks: config.WorkspaceRoots(root)}.ApplyViewDetailed(db)
+	res := refs.Resolver{Root: root, Fallbacks: config.ResolverFallbacks(root)}.ApplyViewDetailed(db)
 	rep.Excluded, rep.Derived = res.Excluded, res.Derived
 	return rep
 }

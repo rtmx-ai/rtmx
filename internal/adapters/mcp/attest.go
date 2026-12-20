@@ -74,5 +74,5 @@ func (s *Server) applyReferenceView(db *database.Database) {
 // enclosing workspace root.
 func (s *Server) referenceResolver() refs.Resolver {
 	root := s.projectDir()
-	return refs.Resolver{Root: root, Fallbacks: config.WorkspaceRoots(root)}
+	return refs.Resolver{Root: root, Fallbacks: config.ResolverFallbacks(root)}
 }

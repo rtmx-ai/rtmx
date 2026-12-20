@@ -225,7 +225,9 @@ func (p InstallPlan) Apply() error {
 		if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(plist, []byte(body), 0o644)
+		if err := os.WriteFile(plist, []byte(body), 0o644); err != nil {
+			return err
+		}
 	case "windows":
 		dst := paths.WindowsServiceJSON
 		if dst == "" {
@@ -237,15 +239,24 @@ func (p InstallPlan) Apply() error {
 		}
 		contract := fmt.Sprintf("{\"name\":\"rtmx-verify\",\"executable\":%q,\"serviceAccount\":%q,\"startType\":\"automatic\"}\n",
 			paths.VerifyBinary, paths.VerifierAccount)
-		return os.WriteFile(dst, []byte(contract), 0o644)
+		if err := os.WriteFile(dst, []byte(contract), 0o644); err != nil {
+			return err
+		}
 	default:
 		unit := RenderSystemdUnit(paths, p.Layout.Command)
 		dst := resolvePath(p.Layout.Root, paths.SystemdUnit)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(dst, []byte(unit), 0o644)
+		if err := os.WriteFile(dst, []byte(unit), 0o644); err != nil {
+			return err
+		}
 	}
+
+	if err := WriteInstallManifest(p.Layout.Root, paths, p.Layout.Command); err != nil {
+		return fmt.Errorf("broker install: manifest: %w", err)
+	}
+	return nil
 }
 
 // BrokerInstallHint is the user-facing message when the broker is missing.

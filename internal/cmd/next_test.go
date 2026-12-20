@@ -114,8 +114,9 @@ func TestNextShow(t *testing.T) {
 
 	t.Run("no_incomplete_requirements", func(t *testing.T) {
 		allComplete := testDBHeader +
-			"REQ-A,CLI,Commands,Feature A,Pass,mod,TestA,Unit Test,COMPLETE,HIGH,1,,1.0,,,,,,,\n"
+			"REQ-A,CLI,Commands,Feature A,Pass,ok_test.go,TestA,Unit Test,COMPLETE,HIGH,1,,1.0,,,,,,,\n"
 		tmpDir := setupNextTestProject(t, allComplete)
+		_ = os.WriteFile(filepath.Join(tmpDir, "ok_test.go"), []byte("package a\nfunc TestA(t *testing.T) {}\n"), 0644)
 		origDir, _ := os.Getwd()
 		_ = os.Chdir(tmpDir)
 		defer func() { _ = os.Chdir(origDir) }()

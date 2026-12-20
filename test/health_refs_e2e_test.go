@@ -106,3 +106,75 @@ func TestHealthRejectsStaleReferencesEndToEnd(t *testing.T) {
 		}
 	}
 }
+
+// TestHealthWorkspaceMemberMatchesRootAndSubdir: a workspace row whose test
+// lives under a member root resolves the same from the workspace root, a
+// subdirectory, and the member (REQ-MONO-072a).
+func TestHealthWorkspaceMemberMatchesRootAndSubdir(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-072a")
+
+	bin := buildGoBinary(t, "./cmd/rtmx", "rtmx")
+	ws := t.TempDir()
+	member := filepath.Join(ws, "member")
+	sub := filepath.Join(ws, "deep", "dir")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.MkdirAll(filepath.Join(ws, ".rtmx"), 0o755))
+	must(os.MkdirAll(member, 0o755))
+	must(os.MkdirAll(sub, 0o755))
+	must(os.WriteFile(filepath.Join(ws, "rtmx.yaml"), []byte("rtmx:\n  database: .rtmx/database.csv\n  workspace:\n    projects:\n      - name: member\n        path: ./member\n"), 0o644))
+	must(os.WriteFile(filepath.Join(member, "ok_test.go"), []byte("package a\n\nfunc TestOK(t *testing.T) {}\n"), 0o644))
+
+	db := database.NewDatabase()
+	must(db.Add(&database.Requirement{
+		ReqID: "REQ-MEM-001", Category: "C", RequirementText: "member test", Status: database.StatusComplete,
+		Priority: database.PriorityHigh, Phase: 1, TestModule: "ok_test.go", TestFunction: "TestOK",
+	}))
+	must(db.Save(filepath.Join(ws, ".rtmx", "database.csv")))
+
+	type snap struct {
+		Resolved int
+		Missing  int
+		Status   string
+	}
+	read := func(dir string) snap {
+		t.Helper()
+		c := exec.Command(bin, "health", "--json")
+		c.Dir = dir
+		out, err := c.CombinedOutput()
+		body := string(out)
+		if !strings.Contains(body, "{") {
+			t.Fatalf("%s: health: %v\n%s", dir, err, out)
+		}
+		if i := strings.Index(body, "{"); i >= 0 {
+			body = body[i:]
+		}
+		var res struct {
+			Status string `json:"status"`
+			Stats  struct {
+				References struct {
+					Resolved    int `json:"resolved"`
+					FileMissing int `json:"file_missing"`
+				} `json:"references"`
+			} `json:"stats"`
+		}
+		if err := json.NewDecoder(strings.NewReader(body)).Decode(&res); err != nil {
+			t.Fatalf("%s: health --json: %v\n%s", dir, err, out)
+		}
+		return snap{res.Stats.References.Resolved, res.Stats.References.FileMissing, res.Status}
+	}
+	root := read(ws)
+	if root.Resolved != 1 || root.Missing != 0 {
+		t.Fatalf("workspace root: %+v, want resolved 1", root)
+	}
+	for _, dir := range []string{sub, member} {
+		got := read(dir)
+		if got != root {
+			t.Fatalf("%s: %+v, want %+v", dir, got, root)
+		}
+	}
+}
