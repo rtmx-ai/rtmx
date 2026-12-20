@@ -32,6 +32,9 @@ type PackagePaths struct {
 	// CatalogDir holds admin-owned default runners for unregistered projects
 	// (REQ-MONO-073b).
 	CatalogDir string
+	// ManifestPath is the world-readable install manifest written by
+	// broker install/upgrade/repair (REQ-MONO-071f). It holds no key material.
+	ManifestPath string
 }
 
 // DefaultPackagePaths returns the production layout for the current OS.
@@ -48,6 +51,7 @@ func packagePathsFor(goos string) PackagePaths {
 		RunnerAccount:   "rtmx-runner",
 		RegistryDir:     DefaultRegistryDir(),
 		CatalogDir:      DefaultCatalogDir(),
+		ManifestPath:    "/var/lib/rtmx/install-manifest.json",
 	}
 	switch goos {
 	case "darwin":
@@ -59,6 +63,7 @@ func packagePathsFor(goos string) PackagePaths {
 	case "windows":
 		p.VerifyBinary = `C:\Program Files\RTMX\verify.exe`
 		p.KeyPath = `C:\ProgramData\RTMX\verify.key`
+		p.ManifestPath = `C:\ProgramData\RTMX\install-manifest.json`
 		p.VerifierAccount = `NT SERVICE\rtmx`
 		p.RunnerAccount = "" // not covered by the runner-account design
 		p.SocketPath = `\\.\pipe\rtmx-verify`
