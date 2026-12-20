@@ -14,7 +14,7 @@ import (
 // that owns the signing key. The unsafe configuration is never the default.
 
 func TestDaemonRefusesToStartWithoutARunnerAccount(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076b")
+	rtmx.Req(t, "REQ-MONO-076b") // AC2: registry and catalog modes refuse same-user start
 	rtmx.Req(t, "REQ-GO-095")
 
 	for name, cfg := range map[string]ServeConfig{
@@ -78,7 +78,7 @@ func TestLookupRunnerRefusesRootAndUnknownAccounts(t *testing.T) {
 }
 
 func TestRunnerMustNotOwnTheSigningKey(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076b")
+	rtmx.Req(t, "REQ-MONO-076b") // AC3: key not runner-owned / not group-world readable path
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX ownership")
 	}

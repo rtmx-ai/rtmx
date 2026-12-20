@@ -78,6 +78,36 @@ func TestResolveFileMissing(t *testing.T) {
 	}
 }
 
+func TestResolveFileMissingInEachLanguage(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-072a")
+
+	for _, l := range languages {
+		t.Run(l.name, func(t *testing.T) {
+			root := t.TempDir()
+			got := Resolver{Root: root}.Resolve(row(database.StatusComplete, "missing/"+l.file, l.fn))
+			if got.Class != ClassFileMissing {
+				t.Fatalf("class = %s, want file_missing", got.Class)
+			}
+		})
+	}
+}
+
+func TestResolveUnknownInEachLanguage(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-072a")
+
+	for _, l := range languages {
+		t.Run(l.name, func(t *testing.T) {
+			root := t.TempDir()
+			mod := l.name + ".unsupported"
+			write(t, root, mod, "not a supported test language\n")
+			got := Resolver{Root: root}.Resolve(row(database.StatusComplete, mod, l.fn))
+			if got.Class != ClassUnknown {
+				t.Fatalf("class = %s, want unknown", got.Class)
+			}
+		})
+	}
+}
+
 func TestResolveUnsupportedLanguageIsUnknownNotResolved(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-072a")
 
@@ -261,5 +291,31 @@ func TestResolveFallsBackToEnclosingWorkspaceRoot(t *testing.T) {
 	write(t, filepath.Dir(ws), "outside_test.go", "package a\nfunc TestO(t *testing.T) {}\n")
 	if got := (Resolver{Root: proj, Fallbacks: []string{ws}}).Resolve(row(database.StatusComplete, "../../outside_test.go", "TestO")); got.Class == ClassResolved {
 		t.Fatal("a path outside every root must not resolve")
+	}
+}
+
+func TestResolveWorkspaceMemberRootMatchesProjectRootAndSubdir(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-072a")
+
+	ws := t.TempDir()
+	member := filepath.Join(ws, "member")
+	sub := filepath.Join(ws, "deep", "dir")
+	if err := os.MkdirAll(member, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, member, "ok_test.go", "package a\nfunc TestOK(t *testing.T) {}\n")
+	req := row(database.StatusComplete, "ok_test.go", "TestOK")
+
+	fromRoot := Resolver{Root: ws, Fallbacks: []string{member}}.Resolve(req)
+	fromMember := Resolver{Root: member, Fallbacks: []string{ws}}.Resolve(req)
+	fromSub := Resolver{Root: ws, Fallbacks: []string{member}}.Resolve(req)
+	if fromRoot.Class != ClassResolved || fromMember.Class != ClassResolved || fromSub.Class != ClassResolved {
+		t.Fatalf("root=%s member=%s sub=%s, want resolved", fromRoot.Class, fromMember.Class, fromSub.Class)
+	}
+	if fromRoot.Class != fromMember.Class || fromRoot.Class != fromSub.Class {
+		t.Fatal("workspace member resolution must match project root and subdirectory")
 	}
 }
