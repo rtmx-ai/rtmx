@@ -22,6 +22,10 @@ var migrateCmd = &cobra.Command{
 	Short: "Check and fix project compatibility for Python-to-Go migration",
 	Long: `Validate that an RTMX project is compatible with the Go CLI.
 
+migrate is Python-to-Go compatibility only. It does not import ReqIF or
+Jama/DOORS CSV (those belong on rtmx bootstrap) and it is not Sync
+collaboration (that is rtmx sync).
+
 By default, runs in --check mode which reports issues without making changes.
 Use --fix to automatically resolve compatibility issues.
 

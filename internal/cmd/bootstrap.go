@@ -31,8 +31,16 @@ var bootstrapGetAdapter = getAdapter
 
 var bootstrapCmd = &cobra.Command{
 	Use:   "bootstrap",
-	Short: "Generate initial RTM from project artifacts",
-	Long: `Bootstrap requirements from existing tests or project-management adapters.
+	Short: "One-shot import of requirements from project artifacts",
+	Long: `One-shot import of requirements from existing tests or project-management adapters.
+
+bootstrap writes or merges an RTM database. It is not ongoing collaboration:
+use rtmx sync to join a Sync room or keep tracker adapters current after the
+RTM exists. rtmx migrate stays the Python-to-Go compatibility check and is
+not an ALM import command.
+
+ReqIF and Jama/DOORS CSV import, when implemented, also belong on bootstrap
+(--from-reqif, --from-jama, --from-doors), not on sync or migrate.
 
 With no --from-* flag on a TTY, opens the same interactive provider picker as
 rtmx link. Non-TTY / CI must pass an explicit --from-* flag.
