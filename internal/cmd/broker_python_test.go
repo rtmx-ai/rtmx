@@ -24,7 +24,7 @@ func pytestProject(t *testing.T) string {
 }
 
 func TestBrokerHasNoMachineToolchainCommand(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076e")
+	rtmx.Req(t, "REQ-MONO-076e") // AC1: no language toolchain provisioning command
 	rtmx.Req(t, "REQ-GO-098")
 
 	for _, c := range newBrokerCmd().Commands() {
@@ -43,7 +43,7 @@ func TestPythonProjectIsNotGivenAMachineInterpreter(t *testing.T) {
 }
 
 func TestPythonRegisterErrorAsksForTheRepositoryCommand(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076e")
+	rtmx.Req(t, "REQ-MONO-076e") // AC2: register without command asks for repo command after --
 
 	f := newAttestFixture(t, "required")
 	if err := os.WriteFile(filepath.Join(f.dir, "pytest.ini"), []byte("[pytest]\n"), 0o644); err != nil {

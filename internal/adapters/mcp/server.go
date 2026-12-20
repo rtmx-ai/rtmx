@@ -40,6 +40,26 @@ type Server struct {
 	logger     *log.Logger
 	quiet      bool
 	acDocument *acverify.DocumentFile
+
+	bind            *MCPBind
+	rootsAdvertised bool
+	stdio           *stdioSession
+	listingRoots    bool
+	boundRoot       string
+	bindSource      string
+}
+
+// MCPBind is the startup context used to re-resolve the project (REQ-MONO-071a).
+type MCPBind struct {
+	Cwd         string
+	ProjectFlag string
+	EnvProject  string
+}
+
+type stdioSession struct {
+	scanner *bufio.Scanner
+	out     io.Writer
+	next    int
 }
 
 // Option configures the Server.
@@ -70,6 +90,26 @@ func WithACDocument(path string) Option {
 // WithQuiet suppresses response size logging.
 func WithQuiet(quiet bool) Option {
 	return func(s *Server) { s.quiet = quiet }
+}
+
+// WithMCPBind records cwd and explicit project inputs so stdio can re-resolve
+// from MCP roots on each request.
+func WithMCPBind(bind MCPBind) Option {
+	return func(s *Server) { s.bind = &bind }
+}
+
+// WithMCPBinding records the resolved project so health and diagnostics can
+// report root, database path, and binding source (REQ-MONO-071b).
+func WithMCPBinding(b *config.MCPProjectBinding) Option {
+	return func(s *Server) {
+		if b == nil {
+			return
+		}
+		s.boundRoot = b.Root
+		s.dbPath = b.DBPath
+		s.cfg = b.Config
+		s.bindSource = b.Source
+	}
 }
 
 // WithLogger sets the logger for response size logging.
@@ -203,21 +243,42 @@ type toolContent struct {
 func (s *Server) StartStdio(in io.Reader, out io.Writer) error {
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 1024*1024), 1024*1024) // 1MB max message
+	s.stdio = &stdioSession{scanner: scanner, out: out}
+	defer func() { s.stdio = nil }()
 	for scanner.Scan() {
-		line := scanner.Bytes()
+		line := append([]byte(nil), scanner.Bytes()...)
 		if len(line) == 0 {
 			continue
 		}
 		resp := s.processRPC(line)
 		if resp == nil {
+			if err := s.failClosedIfUnbound(); err != nil {
+				return err
+			}
 			continue // notification; no response
 		}
 		resp = append(resp, '\n')
 		if _, err := out.Write(resp); err != nil {
 			return fmt.Errorf("write error: %w", err)
 		}
+		if err := s.failClosedIfUnbound(); err != nil {
+			return err
+		}
 	}
-	return scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	return s.failClosedIfUnbound()
+}
+
+func (s *Server) failClosedIfUnbound() error {
+	if s.bind == nil || s.explicitProjectBound() || s.ProjectBound() {
+		return nil
+	}
+	if s.rootsAdvertised {
+		return nil
+	}
+	return s.rebindFromHost()
 }
 
 // processRPC handles a single JSON-RPC 2.0 request and returns the response bytes.
@@ -243,14 +304,24 @@ func (s *Server) processRPC(input []byte) []byte {
 
 	switch req.Method {
 	case "initialize":
-		result = s.handleInitialize()
+		result = s.handleInitialize(req.Params)
 	case "tools/list":
 		result = s.handleToolsList()
 	case "tools/call":
+		if err := s.rebindFromHost(); err != nil {
+			rpcErr = &rpcError{Code: errInternal, Message: err.Error()}
+			break
+		}
+		if !s.ProjectBound() && s.bind != nil {
+			rpcErr = &rpcError{Code: errInternal, Message: "no RTMX project resolved"}
+			break
+		}
 		result, rpcErr = s.handleToolsCall(req.Params)
 	case "notifications/initialized":
 		// Client acknowledgment; no response needed per MCP spec.
 		// Return empty to signal no-op to callers.
+		return nil
+	case "notifications/roots/list_changed":
 		return nil
 	default:
 		rpcErr = &rpcError{Code: errNoMethod, Message: fmt.Sprintf("method not found: %s", req.Method)}
@@ -309,7 +380,8 @@ func writeRPCError(w http.ResponseWriter, id json.RawMessage, code int, msg stri
 
 // ----- MCP method handlers -----
 
-func (s *Server) handleInitialize() interface{} {
+func (s *Server) handleInitialize(params json.RawMessage) interface{} {
+	s.rootsAdvertised = clientAdvertisesRoots(params)
 	return map[string]interface{}{
 		"protocolVersion": "2024-11-05",
 		"capabilities": map[string]interface{}{
@@ -320,6 +392,140 @@ func (s *Server) handleInitialize() interface{} {
 			"version": "1.0.0",
 		},
 	}
+}
+
+func clientAdvertisesRoots(params json.RawMessage) bool {
+	if len(params) == 0 {
+		return false
+	}
+	var p struct {
+		Capabilities struct {
+			Roots json.RawMessage `json:"roots"`
+		} `json:"capabilities"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return false
+	}
+	return len(p.Capabilities.Roots) > 0 && string(p.Capabilities.Roots) != "null"
+}
+
+// ProjectBound reports whether a database path has been resolved.
+func (s *Server) ProjectBound() bool {
+	return s.dbPath != ""
+}
+
+func (s *Server) explicitProjectBound() bool {
+	return s.bind != nil && (strings.TrimSpace(s.bind.ProjectFlag) != "" || strings.TrimSpace(s.bind.EnvProject) != "")
+}
+
+func (s *Server) rebindFromHost() error {
+	if s.bind == nil || s.explicitProjectBound() || s.listingRoots {
+		return nil
+	}
+	in := config.MCPProjectInput{Cwd: s.bind.Cwd}
+	if s.rootsAdvertised && s.stdio != nil {
+		roots, err := s.fetchRoots()
+		if err != nil {
+			return err
+		}
+		in.Roots = roots
+		in.RootsSet = true
+	}
+	binding, err := config.ResolveMCPProject(in)
+	if err != nil {
+		return err
+	}
+	s.applyBinding(binding)
+	return nil
+}
+
+func (s *Server) applyBinding(b *config.MCPProjectBinding) {
+	changed := s.boundRoot != b.Root || s.dbPath != b.DBPath || s.bindSource != b.Source
+	s.dbPath = b.DBPath
+	s.cfg = b.Config
+	s.boundRoot = b.Root
+	s.bindSource = b.Source
+	claimsDir := filepath.Join(filepath.Dir(b.DBPath), "claims")
+	s.claims, _ = orchestration.NewClaimStore(claimsDir)
+	if changed {
+		s.printBinding()
+	}
+}
+
+func (s *Server) printBinding() {
+	if s.dbPath == "" {
+		return
+	}
+	line := config.FormatMCPBinding(&config.MCPProjectBinding{
+		Root:   s.boundRoot,
+		DBPath: s.dbPath,
+		Source: s.bindSource,
+	})
+	_, _ = fmt.Fprintf(os.Stderr, "RTMX MCP server -- %s\n", line)
+}
+
+func (s *Server) fetchRoots() ([]string, error) {
+	if s.stdio == nil {
+		return nil, fmt.Errorf("MCP roots require stdio transport")
+	}
+	s.listingRoots = true
+	defer func() { s.listingRoots = false }()
+
+	s.stdio.next++
+	id := fmt.Sprintf("rtmx-roots-%d", s.stdio.next)
+	req, _ := json.Marshal(map[string]interface{}{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"method":  "roots/list",
+	})
+	if _, err := s.stdio.out.Write(append(req, '\n')); err != nil {
+		return nil, fmt.Errorf("write roots/list: %w", err)
+	}
+
+	for s.stdio.scanner.Scan() {
+		line := append([]byte(nil), s.stdio.scanner.Bytes()...)
+		if len(line) == 0 {
+			continue
+		}
+		var raw map[string]interface{}
+		if err := json.Unmarshal(line, &raw); err != nil {
+			continue
+		}
+		if method, _ := raw["method"].(string); method != "" {
+			resp := s.processRPC(line)
+			if resp != nil {
+				if _, err := s.stdio.out.Write(append(resp, '\n')); err != nil {
+					return nil, fmt.Errorf("write error: %w", err)
+				}
+			}
+			continue
+		}
+		if fmt.Sprint(raw["id"]) != id {
+			continue
+		}
+		if raw["error"] != nil {
+			return nil, fmt.Errorf("roots/list failed: %v", raw["error"])
+		}
+		return parseRootURIs(raw["result"]), nil
+	}
+	if err := s.stdio.scanner.Err(); err != nil {
+		return nil, err
+	}
+	return nil, io.EOF
+}
+
+func parseRootURIs(result interface{}) []string {
+	m, _ := result.(map[string]interface{})
+	rawRoots, _ := m["roots"].([]interface{})
+	var out []string
+	for _, item := range rawRoots {
+		root, _ := item.(map[string]interface{})
+		uri, _ := root["uri"].(string)
+		if uri != "" {
+			out = append(out, uri)
+		}
+	}
+	return out
 }
 
 func (s *Server) handleToolsList() interface{} {
@@ -935,10 +1141,18 @@ func (s *Server) toolHealth(db *database.Database) interface{} {
 		}
 	}
 
+	root := s.boundRoot
+	if root == "" && s.dbPath != "" {
+		root = s.projectRoot()
+	}
+
 	result := struct {
-		Status string       `json:"status"`
-		Checks []checkEntry `json:"checks"`
-		Stats  struct {
+		Status        string       `json:"status"`
+		Checks        []checkEntry `json:"checks"`
+		ProjectRoot   string       `json:"project_root,omitempty"`
+		DBPath        string       `json:"db_path,omitempty"`
+		BindingSource string       `json:"binding_source,omitempty"`
+		Stats         struct {
 			Total      int     `json:"total"`
 			Complete   int     `json:"complete"`
 			Partial    int     `json:"partial"`
@@ -946,8 +1160,11 @@ func (s *Server) toolHealth(db *database.Database) interface{} {
 			Completion float64 `json:"completion_percent"`
 		} `json:"stats"`
 	}{
-		Status: overallStatus,
-		Checks: checks,
+		Status:        overallStatus,
+		Checks:        checks,
+		ProjectRoot:   root,
+		DBPath:        s.dbPath,
+		BindingSource: config.ObservableMCPBindSource(s.bindSource),
 	}
 	result.Stats.Total = total
 	result.Stats.Complete = complete
