@@ -11,7 +11,7 @@ import (
 // REQ-MONO-076e: the runner's PATH carries no language toolchain the broker
 // installed. Only the Go toolchain copy (a Go project's own compiler) is there.
 func TestRunnerPathCarriesNoMachineLanguageToolchain(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076e")
+	rtmx.Req(t, "REQ-MONO-076e") // AC3: runner PATH has no machine Python toolchain
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX PATH")
 	}
