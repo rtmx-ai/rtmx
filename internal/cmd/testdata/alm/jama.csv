@@ -1,0 +1,3 @@
+id,documentKey,globalId,name,description,itemType
+101,REQ-LOGIN-1,GID-5001,User login,"<p>The system <b>shall</b> authenticate users.</p><p><img src=""login.png"" alt=""login""></p>",Requirement
+102,REQ-OLE-1,GID-5002,Legacy diagram,"See embedded object <object classid=""clsid:OLE""></object>",Requirement

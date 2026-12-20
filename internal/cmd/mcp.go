@@ -14,10 +14,11 @@ import (
 )
 
 var (
-	mcpPort  int
-	mcpHost  string
-	mcpStdio bool
-	mcpQuiet bool
+	mcpPort    int
+	mcpHost    string
+	mcpStdio   bool
+	mcpQuiet   bool
+	mcpProject string
 )
 
 var mcpServerCmd = &cobra.Command{
@@ -61,6 +62,7 @@ func init() {
 	mcpServerCmd.Flags().StringVar(&mcpHost, "host", "", "host to bind to (default: from config or localhost)")
 	mcpServerCmd.Flags().BoolVar(&mcpStdio, "stdio", false, "use stdin/stdout transport (for Claude Code, Cursor)")
 	mcpServerCmd.Flags().BoolVar(&mcpQuiet, "quiet", false, "suppress response size logging to stderr")
+	mcpServerCmd.Flags().StringVar(&mcpProject, "project", "", "RTMX project directory (overrides RTMX_PROJECT, MCP roots, and cwd)")
 
 	rootCmd.AddCommand(mcpServerCmd)
 }
@@ -71,12 +73,24 @@ func runMCPServer(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to get working directory: %w", err)
 	}
 
-	cfg, err := config.LoadFromDir(cwd)
-	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
+	var cfg *config.Config
+	var dbPath string
+	explicit := mcpProject != "" || os.Getenv("RTMX_PROJECT") != ""
+	binding, bindErr := config.ResolveMCPProject(config.MCPProjectInput{
+		ProjectFlag: mcpProject,
+		EnvProject:  os.Getenv("RTMX_PROJECT"),
+		Cwd:         cwd,
+	})
+	if bindErr == nil {
+		cfg = binding.Config
+		dbPath = binding.DBPath
+	} else if explicit || !mcpStdio {
+		return bindErr
+	} else {
+		// stdio hosts may advertise MCP roots after spawn; delay fail-closed
+		// until initialize shows that nothing resolves.
+		cfg = config.DefaultConfig()
 	}
-
-	dbPath := cfg.DatabasePath(cwd)
 
 	// Determine host and port: flag > config > default
 	host := mcpHost
@@ -95,13 +109,29 @@ func runMCPServer(cmd *cobra.Command, args []string) error {
 		port = 3000
 	}
 
-	srv := mcp.NewServer(dbPath, cfg, mcp.WithHost(host), mcp.WithPort(port), mcp.WithQuiet(mcpQuiet))
+	srv := mcp.NewServer(dbPath, cfg, mcp.WithHost(host), mcp.WithPort(port), mcp.WithQuiet(mcpQuiet), mcp.WithMCPBind(mcp.MCPBind{
+		Cwd:         cwd,
+		ProjectFlag: mcpProject,
+		EnvProject:  os.Getenv("RTMX_PROJECT"),
+	}))
 
 	if mcpStdio {
 		// stdio transport: JSON-RPC over stdin/stdout
 		// Log to stderr so stdout stays clean for the protocol
-		_, _ = fmt.Fprintf(os.Stderr, "RTMX MCP server (stdio) -- database: %s\n", dbPath)
-		return srv.StartStdio(os.Stdin, os.Stdout)
+		if dbPath != "" {
+			_, _ = fmt.Fprintf(os.Stderr, "RTMX MCP server (stdio) -- database: %s\n", dbPath)
+		}
+		if err := srv.StartStdio(os.Stdin, os.Stdout); err != nil {
+			return err
+		}
+		if !srv.ProjectBound() {
+			if bindErr != nil {
+				return bindErr
+			}
+			_, err := config.ResolveMCPProject(config.MCPProjectInput{Cwd: cwd})
+			return err
+		}
+		return nil
 	}
 
 	// HTTP transport

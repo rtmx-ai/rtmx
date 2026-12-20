@@ -24,6 +24,7 @@ func newTestEmitRoot() *cobra.Command {
 	emit.Flags().BoolVar(&emitForce, "force", false, "")
 	emit.Flags().BoolVar(&emitAll, "all", false, "")
 	emit.Flags().BoolVar(&emitAgentsMD, "agents-md", false, "")
+	emit.Flags().StringSliceVar(&emitPins, "pin", nil, "")
 	plugin.AddCommand(emit)
 	root.AddCommand(plugin)
 	return root
@@ -31,6 +32,7 @@ func newTestEmitRoot() *cobra.Command {
 
 func TestPluginEmitList(t *testing.T) {
 	emitList, emitAgents, emitAll, emitDryRun, emitForce = true, nil, false, false, false
+	emitPins = nil
 	root := newTestEmitRoot()
 	buf := new(bytes.Buffer)
 	root.SetOut(buf)
@@ -49,6 +51,7 @@ func TestPluginEmitList(t *testing.T) {
 func TestPluginEmitWritesFromPack(t *testing.T) {
 	emitList, emitAll, emitDryRun, emitForce = false, true, false, true
 	emitAgents = nil
+	emitPins = nil
 
 	tmp := t.TempDir()
 	packDir := filepath.Join(tmp, "pack")
@@ -126,6 +129,7 @@ func TestPluginEmitWritesFromPack(t *testing.T) {
 func TestPluginEmitDryRun(t *testing.T) {
 	emitList, emitAll, emitDryRun, emitForce, emitAgentsMD = false, false, true, false, false
 	emitAgents = []string{"cursor"}
+	emitPins = nil
 	tmp := t.TempDir()
 	t.Setenv("RTMX_AGENT_PACK", tmp)
 	_ = os.WriteFile(filepath.Join(tmp, "mcp.json"),
@@ -154,6 +158,7 @@ func TestPluginEmitDryRun(t *testing.T) {
 func TestPluginEmitAgentsMDOptional(t *testing.T) {
 	emitList, emitAll, emitDryRun, emitForce, emitAgentsMD = false, false, false, true, true
 	emitAgents = []string{"codex"}
+	emitPins = nil
 	tmp := t.TempDir()
 	t.Setenv("RTMX_AGENT_PACK", tmp)
 	_ = os.WriteFile(filepath.Join(tmp, "mcp.json"),
