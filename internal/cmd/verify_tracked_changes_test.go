@@ -99,7 +99,7 @@ func TestBrokerSetupHintOnlyForBrokerFailures(t *testing.T) {
 
 	// Clean tree, unreachable broker: the hint applies.
 	_, out := runPhase(t, f, db, []VerificationResult{newlyComplete("REQ-OK")})
-	if b.calls != 1 || !strings.Contains(out, "Enable the broker") {
+	if b.calls != 1 || !strings.Contains(out, "rtmx broker repair") {
 		t.Fatalf("broker failure should print the setup hint (calls=%d):\n%s", b.calls, out)
 	}
 
@@ -112,7 +112,7 @@ func TestBrokerSetupHintOnlyForBrokerFailures(t *testing.T) {
 	if !strings.Contains(out, "commit first") {
 		t.Fatalf("expected the commit-first reason:\n%s", out)
 	}
-	if strings.Contains(out, "Enable the broker") {
+	if strings.Contains(out, "rtmx broker repair") {
 		t.Fatalf("setup hint printed for a precondition failure:\n%s", out)
 	}
 }

@@ -98,7 +98,7 @@ func TestBrokerRotateKeyCommandRevokesOldKey(t *testing.T) {
 	if !strings.Contains(out1, "activated ed25519:") {
 		t.Fatalf("unexpected initial output: %s", out1)
 	}
-	out2, err := runBrokerCmd(t, dir, "rotate-key", "--key", keyPath, "--policy", policyPath)
+	out2, err := runBrokerCmd(t, dir, "rotate-key", "--revoke", "--key", keyPath, "--policy", policyPath)
 	if err != nil {
 		t.Fatalf("second rotate-key failed: %v", err)
 	}

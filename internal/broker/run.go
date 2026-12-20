@@ -54,6 +54,12 @@ type Config struct {
 	// MaxRunSpaceFiles caps total filesystem entries inside runSpace during a
 	// run; zero means DefaultMaxRunSpaceFiles (REQ-MONO-077b).
 	MaxRunSpaceFiles int
+	// MaxMemoryBytes sets cgroup memory.max when Linux cgroup v2 is available;
+	// zero means DefaultMaxMemoryBytes (REQ-MONO-077b).
+	MaxMemoryBytes int64
+	// MaxPIDs sets cgroup pids.max when Linux cgroup v2 is available; zero
+	// means DefaultMaxPIDs (REQ-MONO-077b).
+	MaxPIDs int
 	// LocalDev opts the daemon into the local-dev execution tier (permits
 	// 0755/0775 host tools while keeping rtmx-runner key isolation, and stamps
 	// tier: "local-dev"). Administrator-configured only (REQ-MONO-077f).
@@ -277,6 +283,8 @@ func (c Config) Run(req Request) (*Result, error) {
 		MaxOutputBytes:   c.MaxOutputBytes,
 		MaxRunSpaceBytes: c.MaxRunSpaceBytes,
 		MaxRunSpaceFiles: c.MaxRunSpaceFiles,
+		MaxMemoryBytes:   c.MaxMemoryBytes,
+		MaxPIDs:          c.MaxPIDs,
 		quotaPollPeriod:  c.quotaPollPeriod,
 	})
 	if err != nil {

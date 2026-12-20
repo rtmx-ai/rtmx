@@ -28,7 +28,7 @@ func TestRunnerPathEnvDenylistAndShimHardening(t *testing.T) {
 }
 
 func TestRunnerPathFiltersUntrustedDirsInStrictMode(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-077a")
+	rtmx.Req(t, "REQ-MONO-077a") // AC1: strict PATH filters untrusted dirs
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX TrustPolicy")
 	}
@@ -65,7 +65,7 @@ func TestRunnerPathFiltersUntrustedDirsInStrictMode(t *testing.T) {
 }
 
 func TestRunnerEnvRejectsDeniedExtraVariables(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-077a")
+	rtmx.Req(t, "REQ-MONO-077a") // AC2: refuse PATH/LD_*/DYLD_*/DEVELOPER_DIR/GOTOOLCHAIN overrides
 
 	denied := []string{
 		"PATH",
@@ -91,7 +91,7 @@ func TestRunnerEnvRejectsDeniedExtraVariables(t *testing.T) {
 }
 
 func TestRunRefusesRelativeArgv0EscapingSnapshotUnderTrustPolicy(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-077a")
+	rtmx.Req(t, "REQ-MONO-077a") // AC3: relative argv0 / shebang / symlink trust
 	skipWindowsPack(t)
 
 	id, sha, pack := runFixture(t)
@@ -160,7 +160,7 @@ func TestValidateExecutableRefusesUntrustedShebangInterpreter(t *testing.T) {
 }
 
 func TestValidateExecutableRefusesUntrustedShimTarget(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-077a")
+	rtmx.Req(t, "REQ-MONO-077a") // AC4: macOS /usr/bin shim backing target checked
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX TrustPolicy")
 	}
