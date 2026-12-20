@@ -96,10 +96,23 @@ func TestRoomSnapshotAppliesToDatabase(t *testing.T) {
 		t.Fatalf("Add: %v", err)
 	}
 
-	reader := dial(t, url)
-	result := ApplyUpdates(db, reader.Snapshot())
+	// Publish returns once the update is sent, not once the server has applied
+	// it, so a reader that dials at once can sync before it lands (seen on
+	// windows-latest; same race as TestSyncClientRoundTrip).
+	var snapshot []RequirementUpdate
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		reader := dial(t, url)
+		snapshot = reader.Snapshot()
+		if len(snapshot) == 1 || time.Now().After(deadline) {
+			break
+		}
+		_ = reader.Close()
+		time.Sleep(50 * time.Millisecond)
+	}
+	result := ApplyUpdates(db, snapshot)
 	if !result.HasChanges() {
-		t.Fatal("expected the room snapshot to change the database")
+		t.Fatalf("expected the room snapshot to change the database (snapshot len %d)", len(snapshot))
 	}
 	if got := db.Get("REQ-DEMO-001").Status; got != database.StatusComplete {
 		t.Errorf("status = %q, want COMPLETE", got)
