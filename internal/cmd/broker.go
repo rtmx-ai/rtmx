@@ -129,7 +129,7 @@ specific command instead.`,
 	}
 	rotateKey.Flags().String("key", broker.DefaultPackagePaths().KeyPath, "daemon private key path")
 	rotateKey.Flags().String("policy", broker.DefaultPolicyPath(), "machine policy/keyring path")
-	root.AddCommand(install, upgrade, status, register, rotateKey)
+	root.AddCommand(install, upgrade, status, register, rotateKey, newBrokerCIAttestCmd())
 	return root
 }
 
@@ -179,12 +179,28 @@ func reportDaemonIdentity(cmd *cobra.Command, sock string) {
 	}
 }
 
+func brokerInstallRoot() string {
+	return os.Getenv("RTMX_BROKER_INSTALL_ROOT")
+}
+
 func runBrokerStatus(cmd *cobra.Command, _ []string) error {
+	paths := broker.DefaultPackagePaths()
+	root := brokerInstallRoot()
+	cmd.Printf("install: %s\n", broker.ClassifyInstall(root, paths))
 	sock := os.Getenv(envVerifierSocket)
 	if sock == "" {
 		sock = broker.DefaultBrokerSocket()
 	}
 	reachable := broker.SocketReachable(sock)
+	diag := broker.DiagnoseBroker(broker.DiagnoseOptions{
+		Root:            root,
+		Paths:           paths,
+		SocketReachable: reachable,
+	})
+	cmd.Printf("health: %s\n", diag.Health)
+	for _, f := range diag.Findings {
+		cmd.Printf("finding: %s: %s; remedy: %s\n", f.Code, f.Message, f.Remedy)
+	}
 	if reachable {
 		cmd.Printf("broker: reachable at %s\n", sock)
 		reportDaemonIdentity(cmd, sock)
@@ -202,8 +218,8 @@ func runBrokerStatus(cmd *cobra.Command, _ []string) error {
 		cmd.Printf("public key: %s\n", pubPath)
 	}
 	reportProjectResolution(cmd)
-	if !reachable {
-		return NewExitError(1, "broker not installed or not running")
+	if diag.Health != broker.HealthHealthy {
+		return NewExitError(1, "broker is not healthy")
 	}
 	return nil
 }
