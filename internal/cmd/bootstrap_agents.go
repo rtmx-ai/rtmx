@@ -13,6 +13,7 @@ var (
 	bootstrapAgentsEmit    bool
 	bootstrapAgentsMD      bool
 	bootstrapAgentsTargets []string
+	bootstrapAgentsPins    []string
 )
 
 var bootstrapAgentsCmd = &cobra.Command{
@@ -39,6 +40,7 @@ func init() {
 	bootstrapAgentsCmd.Flags().BoolVar(&bootstrapAgentsEmit, "emit", true, "run rtmx plugin emit for selected agents (offline)")
 	bootstrapAgentsCmd.Flags().BoolVar(&bootstrapAgentsMD, "agents-md", false, "also write optional AGENTS.md RTMX nudge")
 	bootstrapAgentsCmd.Flags().StringSliceVar(&bootstrapAgentsTargets, "agents", []string{"claude", "cursor", "codex"}, "emit targets when --emit")
+	bootstrapAgentsCmd.Flags().StringSliceVar(&bootstrapAgentsPins, "pin", nil, "labeled project pin name=dir (repeatable)")
 	bootstrapCmd.AddCommand(bootstrapAgentsCmd)
 
 	bootstrapCmd.Long += `
@@ -84,6 +86,7 @@ func runBootstrapAgents(cmd *cobra.Command, args []string) error {
 	emitAll = false
 	emitList = false
 	emitAgents = append([]string(nil), bootstrapAgentsTargets...)
+	emitPins = append([]string(nil), bootstrapAgentsPins...)
 
 	cmd.Println("Offline emit (works air-gapped):")
 	if err := runPluginEmit(cmd, nil); err != nil {
