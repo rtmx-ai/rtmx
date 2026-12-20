@@ -233,10 +233,17 @@ rtmx release scope v0.3.0
 # 4. Gate the release (must exit 0)
 rtmx release gate v0.3.0
 
-# 5. Tag and push (pre-tag hook enforces gate)
+# 5. Host-state upgrade fixtures (REQ-MONO-071k; must pass)
+#    A host-state writer change without a fixture update fails CI.
+go test ./internal/cmd/ ./internal/hoststate/ -count=1 -run 'TestHostState'
+
+# 6. Tag and push (pre-tag hook enforces gate)
 git tag -s v0.3.0 -m "v0.3.0: <summary>"
 git push origin v0.3.0
 ```
+
+Release checklist: the host-state fixture gate (REQ-MONO-071k) must be
+green. See [docs/HOST_STATE_MIGRATION.md](docs/HOST_STATE_MIGRATION.md).
 
 The `.githooks/pre-tag` hook runs `rtmx release gate` automatically.
 Tags that fail the gate are rejected.

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// EnsureOptions controls automatic broker enablement (REQ-MONO-069j).
+// EnsureOptions controls automatic broker enablement (REQ-MONO-069j / 071i).
 type EnsureOptions struct {
 	SocketPath string
 	Prefix     string // Homebrew Cellar / package prefix for --prefix
@@ -18,10 +18,13 @@ type EnsureOptions struct {
 	Elevate ElevateFunc
 	// Reachable overrides SocketReachable in tests.
 	Reachable func(socketPath string) bool
-	// ExecRTMX runs `rtmx broker install|upgrade` when already privileged.
+	// Health overrides DiagnoseBroker in tests. Production leaves it nil and
+	// classifies the live install (REQ-MONO-071i).
+	Health func() string
+	// ExecRTMX runs `rtmx broker repair` when already privileged.
 	// Defaults to exec of os.Executable().
 	ExecRTMX func(args []string) error
-	// PreferUpgrade uses `broker upgrade` instead of `install`.
+	// PreferUpgrade is retained for 069j callers; repair is the 071i path.
 	PreferUpgrade bool
 	// SkipElevate refuses elevation (tests / ConnectWithoutAdmin paths).
 	SkipElevate bool
@@ -29,9 +32,10 @@ type EnsureOptions struct {
 
 var ensureOnce sync.Mutex
 
-// EnsureBrokerInstalled enables the packaged broker when the socket is down.
-// Elevation happens at most once per process and is suppressed for
-// attemptCooldown after a failed attempt (REQ-MONO-069j).
+// EnsureBrokerInstalled repairs the packaged broker when it is unreachable
+// or classified degraded/broken. A healthy broker never elevates. Elevation
+// happens at most once per process and is suppressed for attemptCooldown
+// after a failed attempt (REQ-MONO-069j / REQ-MONO-071i).
 func EnsureBrokerInstalled(opts EnsureOptions) error {
 	ensureOnce.Lock()
 	defer ensureOnce.Unlock()
@@ -44,22 +48,27 @@ func EnsureBrokerInstalled(opts EnsureOptions) error {
 	if reach == nil {
 		reach = SocketReachable
 	}
-	if reach(sock) {
+	health := opts.Health
+	if health == nil {
+		health = func() string {
+			return DiagnoseBroker(DiagnoseOptions{
+				SocketReachable: reach(sock),
+			}).Health
+		}
+	}
+	if health() == HealthHealthy {
 		return nil
 	}
 	if opts.SkipElevate {
-		return fmt.Errorf("verify: local broker not reachable at %s; run `%s`", sock, BrokerInstallHint)
+		return fmt.Errorf("verify: local broker not healthy at %s; run `%s`", sock, BrokerRepairHint)
 	}
 
 	marker := AttemptMarkerPath(opts.MarkerDir)
 	if recentAttempt(marker) {
-		return fmt.Errorf("verify: broker still unreachable at %s after a recent install attempt; run `%s` or wait and retry", sock, BrokerInstallHint)
+		return fmt.Errorf("verify: broker still unhealthy at %s after a recent repair attempt; run `%s` or wait and retry", sock, BrokerRepairHint)
 	}
 
-	args := []string{"broker", "install"}
-	if opts.PreferUpgrade {
-		args[1] = "upgrade"
-	}
+	args := []string{"broker", "repair", "--yes"}
 	if opts.Prefix != "" {
 		args = append(args, "--prefix", opts.Prefix)
 	}
@@ -83,23 +92,23 @@ func EnsureBrokerInstalled(opts EnsureOptions) error {
 		exe, exeErr := os.Executable()
 		if exeErr != nil {
 			markAttempt(marker)
-			return fmt.Errorf("verify: locate rtmx for elevated broker install: %w", exeErr)
+			return fmt.Errorf("verify: locate rtmx for elevated broker repair: %w", exeErr)
 		}
 		err = elevate(append([]string{exe}, args...))
 	}
 	markAttempt(marker)
 	if err != nil {
-		return fmt.Errorf("verify: automatic broker enable failed: %w (hint: `%s`)", err, BrokerInstallHint)
+		return fmt.Errorf("verify: automatic broker repair failed: %w (hint: `%s`)", err, BrokerRepairHint)
 	}
 
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
-		if reach(sock) {
+		if health() == HealthHealthy {
 			return nil
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	return fmt.Errorf("verify: broker installed but not reachable at %s; check `rtmx broker status`", sock)
+	return fmt.Errorf("verify: broker repaired but not healthy at %s; check `rtmx broker status`", sock)
 }
 
 func execSelf(args []string) error {

@@ -83,6 +83,79 @@ func TestStatusReportsByTierAndWarnsOnPolicyLoosening(t *testing.T) {
 	}
 }
 
+func TestStatusRequiredNamedTiersDemotesOtherTiers(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-074d") // AC2: Gherkin required ci-only demotes broker-local
+
+	f := newAttestFixture(t, "required")
+	cfgBody := "rtmx:\n  database: .rtmx/database.csv\n  verify:\n    attestation: required\n    accepted_tiers:\n      - ci\n"
+	must(t, os.WriteFile(filepath.Join(f.dir, ".rtmx", "config.yaml"), []byte(cfgBody), 0o644))
+	f.writeDB(t, map[string]string{"REQ-LOCAL-001": "COMPLETE"})
+	f.attest(t, "REQ-LOCAL-001")
+
+	st, raw, _ := runStatusJSONIn(t, f.dir)
+	if st.Complete != 0 || st.Partial != 1 {
+		t.Fatalf("complete=%d partial=%d, want 0 COMPLETE and 1 PARTIAL when only ci is named", st.Complete, st.Partial)
+	}
+	att, ok := raw["attestation"].(map[string]any)
+	if !ok {
+		t.Fatalf("status --json lacks attestation object: %v", raw)
+	}
+	if att["attested"] != float64(0) || att["unattested"] != float64(1) {
+		t.Fatalf("attestation = %v", att)
+	}
+	reasons, _ := att["reasons"].(map[string]any)
+	if reasons["tier_not_accepted"] != float64(1) {
+		t.Fatalf("reasons = %v, want tier_not_accepted=1", reasons)
+	}
+}
+
+func TestStatusShowsAttestedCountsPerTier(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-074d") // AC3: status shows attested counts per tier
+
+	f := newAttestFixture(t, "required")
+	f.writeDB(t, map[string]string{"REQ-ISO-001": "COMPLETE"})
+	f.attest(t, "REQ-ISO-001")
+
+	_, raw, _ := runStatusJSONIn(t, f.dir)
+	att, ok := raw["attestation"].(map[string]any)
+	if !ok {
+		t.Fatalf("status --json lacks attestation object: %v", raw)
+	}
+	byTier, _ := att["by_tier"].(map[string]any)
+	if byTier["local-isolated"] != float64(1) {
+		t.Fatalf("by_tier = %v, want local-isolated=1", byTier)
+	}
+
+	old, _ := os.Getwd()
+	must(t, os.Chdir(f.dir))
+	defer func() { _ = os.Chdir(old) }()
+	root := createStatusTestCmd()
+	buf := new(bytes.Buffer)
+	root.SetOut(buf)
+	root.SetArgs([]string{"status"})
+	must(t, root.Execute())
+	if !strings.Contains(buf.String(), "Attested tiers: local-isolated=1") {
+		t.Fatalf("human status missing tier mix:\n%s", buf.String())
+	}
+}
+
+func TestHealthReportsAttestedTierMix(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-074d") // AC3: health reports the attested tier mix
+
+	f := newAttestFixture(t, "required")
+	f.writeDB(t, map[string]string{"REQ-ISO-001": "COMPLETE"})
+	f.attest(t, "REQ-ISO-001")
+	raw, err := healthJSONIn(t, f.dir)
+	if err != nil {
+		t.Fatalf("health --json: %v", err)
+	}
+	c := findCheck(t, raw, "attestation")
+	msg, _ := c["message"].(string)
+	if !strings.Contains(msg, "attested tiers: local-isolated=1") {
+		t.Fatalf("health attestation message missing tier mix: %q", msg)
+	}
+}
+
 func TestBrokerRotateKeyCommandRevokesOldKey(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-077l")
 
@@ -98,7 +171,7 @@ func TestBrokerRotateKeyCommandRevokesOldKey(t *testing.T) {
 	if !strings.Contains(out1, "activated ed25519:") {
 		t.Fatalf("unexpected initial output: %s", out1)
 	}
-	out2, err := runBrokerCmd(t, dir, "rotate-key", "--key", keyPath, "--policy", policyPath)
+	out2, err := runBrokerCmd(t, dir, "rotate-key", "--revoke", "--key", keyPath, "--policy", policyPath)
 	if err != nil {
 		t.Fatalf("second rotate-key failed: %v", err)
 	}
