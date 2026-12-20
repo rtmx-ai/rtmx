@@ -538,7 +538,7 @@ func firstIDs(ids []string, n int) string {
 // share of rows whose reference resolves; declared references alone are never
 // presented as coverage (REQ-MONO-072b).
 func checkTestReferences(db *database.Database, root string, result *HealthResult) {
-	sum := refs.Resolver{Root: root, Fallbacks: config.WorkspaceRoots(root)}.Summarize(db)
+	sum := refs.Resolver{Root: root, Fallbacks: config.ResolverFallbacks(root)}.Summarize(db)
 	result.Stats.References = &sum
 
 	counts := fmt.Sprintf("declared %d, resolved %d, planned %d, file_missing %d, function_missing %d, unknown %d",

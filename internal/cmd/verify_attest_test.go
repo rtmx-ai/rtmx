@@ -129,7 +129,8 @@ func (s *verifyScenario) hasAttestation() bool {
 }
 
 func TestVerifyUpdateWritesCompleteOnlyWithBrokerAttestation(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-072i")
+	rtmx.Req(t, "REQ-MONO-072i") // AC1: verify --update does not write COMPLETE without attestation
+	rtmx.Req(t, "REQ-MONO-069d") // AC1: verify --update submits commit SHA via broker
 
 	s := newVerifyScenario(t, "required")
 	s.startBroker(t, true)
@@ -154,7 +155,7 @@ func TestVerifyUpdateWritesCompleteOnlyWithBrokerAttestation(t *testing.T) {
 }
 
 func TestVerifyUpdateRequiredWithoutBrokerDoesNotWriteComplete(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-072i")
+	rtmx.Req(t, "REQ-MONO-072i") // AC3: unreachable broker yields PARTIAL plus remediation
 
 	s := newVerifyScenario(t, "required") // broker unreachable
 	out, err := s.runVerify(t, verifyFlags{update: true})

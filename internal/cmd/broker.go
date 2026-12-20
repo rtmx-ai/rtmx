@@ -129,7 +129,7 @@ specific command instead.`,
 	}
 	rotateKey.Flags().String("key", broker.DefaultPackagePaths().KeyPath, "daemon private key path")
 	rotateKey.Flags().String("policy", broker.DefaultPolicyPath(), "machine policy/keyring path")
-	root.AddCommand(install, upgrade, status, register, rotateKey)
+	root.AddCommand(install, upgrade, status, register, rotateKey, newBrokerCIAttestCmd())
 	return root
 }
 
@@ -179,7 +179,13 @@ func reportDaemonIdentity(cmd *cobra.Command, sock string) {
 	}
 }
 
+func brokerInstallRoot() string {
+	return os.Getenv("RTMX_BROKER_INSTALL_ROOT")
+}
+
 func runBrokerStatus(cmd *cobra.Command, _ []string) error {
+	paths := broker.DefaultPackagePaths()
+	cmd.Printf("install: %s\n", broker.ClassifyInstall(brokerInstallRoot(), paths))
 	sock := os.Getenv(envVerifierSocket)
 	if sock == "" {
 		sock = broker.DefaultBrokerSocket()
