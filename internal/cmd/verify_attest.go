@@ -23,7 +23,13 @@ import (
 // non-default installs). An explicit socket never triggers elevation.
 const envVerifierSocket = "RTMX_VERIFIER_SOCKET"
 
+// envAirGap forces local-broker-only attestation (REQ-MONO-069i).
+const envAirGap = "RTMX_AIRGAP"
+
 var verifyAttest bool
+
+// verifyAirgap selects the AirGapClient submitter (flag; also config/env).
+var verifyAirgap bool
 
 // verifyAllowUnknownRef lets a COMPLETE be recorded for a test reference in a
 // language rtmx cannot check; the override is written to the row's notes
@@ -36,10 +42,27 @@ type brokerSubmitter interface {
 	SubmitBatch(requirementIDs []string, commitSHA string) ([]*attestation.Record, error)
 }
 
+// airGapEnv reports RTMX_AIRGAP truthy values.
+func airGapEnv() bool {
+	v := strings.TrimSpace(os.Getenv(envAirGap))
+	return v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes")
+}
+
+// airGapSelected reports whether verify must stay on the local broker only
+// (flag, env, or verify.airgap in config) — REQ-MONO-069i.
+func airGapSelected(cfg *config.Config) bool {
+	if verifyAirgap || airGapEnv() {
+		return true
+	}
+	return cfg != nil && cfg.RTMX.Verify.Airgap
+}
+
 // newBrokerSubmitter builds the client. When elevate is false the socket is
 // pinned so the client can never prompt for an administrator password
 // (advisory mode, REQ-MONO-069j steady state). When elevate is true and no
 // socket override is set, a missing broker may elevate once.
+// When --airgap or RTMX_AIRGAP is set, wraps in AirGapClient (REQ-MONO-069i).
+// Config verify.airgap is applied in attestRequirements via wrapAirGapSubmitter.
 var newBrokerSubmitter = func(repoDir string, elevate bool) brokerSubmitter {
 	c := broker.Client{RepoDir: repoDir}
 	switch {
@@ -48,7 +71,22 @@ var newBrokerSubmitter = func(repoDir string, elevate bool) brokerSubmitter {
 	case !elevate:
 		c.SocketPath = broker.DefaultBrokerSocket()
 	}
+	if verifyAirgap || airGapEnv() {
+		return &broker.AirGapClient{Local: c}
+	}
 	return c
+}
+
+// wrapAirGapSubmitter wraps a local submitter for air-gap mode when config
+// enables it without the flag/env already wrapping the factory.
+func wrapAirGapSubmitter(s brokerSubmitter) brokerSubmitter {
+	if _, ok := s.(*broker.AirGapClient); ok {
+		return s
+	}
+	if c, ok := s.(broker.Client); ok {
+		return &broker.AirGapClient{Local: c}
+	}
+	return s
 }
 
 // attestPhase is the outcome of the attestation phase for one verify run.
@@ -119,7 +157,9 @@ func (e preconditionError) Unwrap() error { return e.error }
 // attestRequirements asks the broker to verify HEAD once and sign each id. It
 // stores verified records under the project's attestation directory. Any
 // precondition or broker failure is returned per requirement.
-func attestRequirements(projectDir, dbPath string, ids []string, elevate bool) map[string]error {
+// When airgap is true, the submitter is wrapped so attestation never dials
+// outbound (REQ-MONO-069i).
+func attestRequirements(projectDir, dbPath string, ids []string, elevate, airgap bool) map[string]error {
 	failed := func(err error) map[string]error {
 		m := make(map[string]error, len(ids))
 		for _, id := range ids {
@@ -152,7 +192,11 @@ func attestRequirements(projectDir, dbPath string, ids []string, elevate bool) m
 	if w := brokerCompatNotice(sock); w != "" {
 		_, _ = fmt.Fprintf(brokerNoticeWriter, "warning: %s\n", w)
 	}
-	recs, err := newBrokerSubmitter(projectDir, elevate).SubmitBatch(ids, head)
+	submitter := newBrokerSubmitter(projectDir, elevate)
+	if airgap {
+		submitter = wrapAirGapSubmitter(submitter)
+	}
+	recs, err := submitter.SubmitBatch(ids, head)
 	if err != nil {
 		return failed(err)
 	}
@@ -243,7 +287,7 @@ func runAttestPhase(cmd *cobra.Command, cfg *config.Config, cwd, dbPath string, 
 	// REQ-MONO-072d: a requirement whose test reference does not resolve is
 	// never recorded COMPLETE and never reaches the broker, in any mode.
 	root := config.ProjectRoot(cwd)
-	resolver := refs.Resolver{Root: root, Fallbacks: config.WorkspaceRoots(root)}
+	resolver := refs.Resolver{Root: root, Fallbacks: config.ResolverFallbacks(root)}
 	refused := map[string]bool{}
 	kept := make([]string, 0, len(ids))
 	for _, id := range ids {
@@ -285,7 +329,7 @@ func runAttestPhase(cmd *cobra.Command, cfg *config.Config, cwd, dbPath string, 
 	// or an explicit --attest. Advisory best-effort never prompts.
 	elevate := mode == broker.ModeRequired || verifyAttest
 	cmd.Printf("\nAttesting %d requirement(s) with the verification broker...\n", len(ids))
-	outcome := attestRequirements(cwd, dbPath, ids, elevate)
+	outcome := attestRequirements(cwd, dbPath, ids, elevate, airGapSelected(cfg))
 	for _, id := range ids {
 		err := outcome[id]
 		if err == nil {

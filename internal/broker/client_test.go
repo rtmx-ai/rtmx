@@ -32,6 +32,8 @@ func TestVerifySubmitsCommitSHAToLocalBroker(t *testing.T) {
 }
 
 func TestVerifySubmissionDoesNotAcceptResultsFileAsAuthority(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-069d") // AC2: results file is not submission authority
+
 	client := Client{}
 	_, err := client.SubmitResultsFile("/tmp/results.json")
 	if err == nil || !strings.Contains(err.Error(), "results file is not authority") {
