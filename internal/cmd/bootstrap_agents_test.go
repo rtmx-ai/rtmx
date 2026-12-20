@@ -23,6 +23,8 @@ func resetBootstrapAgentsFlags() func() {
 	origEmitAll := emitAll
 	origEmitList := emitList
 	origEmitAgents := emitAgents
+	origEmitPins := emitPins
+	origBootstrapPins := bootstrapAgentsPins
 
 	bootstrapAgentsDryRun = false
 	bootstrapAgentsForce = false
@@ -31,6 +33,8 @@ func resetBootstrapAgentsFlags() func() {
 	bootstrapAgentsTargets = []string{"claude", "cursor", "codex"}
 	emitDryRun, emitForce, emitAgentsMD, emitAll, emitList = false, false, false, false, false
 	emitAgents = nil
+	emitPins = nil
+	bootstrapAgentsPins = nil
 
 	return func() {
 		bootstrapAgentsDryRun = origDry
@@ -44,6 +48,8 @@ func resetBootstrapAgentsFlags() func() {
 		emitAll = origEmitAll
 		emitList = origEmitList
 		emitAgents = origEmitAgents
+		emitPins = origEmitPins
+		bootstrapAgentsPins = origBootstrapPins
 	}
 }
 

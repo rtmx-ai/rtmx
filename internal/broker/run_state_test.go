@@ -37,7 +37,7 @@ func leftovers(t *testing.T, dir string) []string {
 }
 
 func TestEachRunStartsWithEmptyStateAndLeavesNone(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076c")
+	rtmx.Req(t, "REQ-MONO-076c") // AC3: per-run state removed on success
 	rtmx.Req(t, "REQ-GO-096")
 	skipWindowsPack(t)
 
@@ -56,7 +56,7 @@ func TestEachRunStartsWithEmptyStateAndLeavesNone(t *testing.T) {
 }
 
 func TestStateIsRemovedWhenTheCommandFails(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076c")
+	rtmx.Req(t, "REQ-MONO-076c") // AC3: per-run state removed on failure
 	skipWindowsPack(t)
 
 	cfg, req := stateCfg(t, []string{"sh", "-c", `touch "$HOME/secret"; exit 3`})
@@ -69,7 +69,7 @@ func TestStateIsRemovedWhenTheCommandFails(t *testing.T) {
 }
 
 func TestOneRunsStateIsNotVisibleToAnotherRepository(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076c")
+	rtmx.Req(t, "REQ-MONO-076c") // AC2: cache from one run not seen by another repo
 	skipWindowsPack(t)
 
 	// The first run leaves a file in HOME; the removal must take it.
@@ -84,7 +84,7 @@ func TestOneRunsStateIsNotVisibleToAnotherRepository(t *testing.T) {
 }
 
 func TestRunsAreSerialized(t *testing.T) {
-	rtmx.Req(t, "REQ-MONO-076c")
+	rtmx.Req(t, "REQ-MONO-076c") // AC1: concurrent runs cannot share state (serialized)
 	skipWindowsPack(t)
 
 	log := filepath.Join(t.TempDir(), "log")

@@ -38,8 +38,9 @@ const (
 
 // Key status values in the trust-root keyring (REQ-MONO-077k, REQ-MONO-077l).
 const (
-	KeyStatusActive  = "active"
-	KeyStatusRevoked = "revoked"
+	KeyStatusActive   = "active"
+	KeyStatusRevoked  = "revoked"
+	KeyStatusRetained = "retained"
 )
 
 // DefaultPolicyPath is the root-owned machine policy and trust-root keyring.
@@ -118,7 +119,7 @@ func (p *Policy) Compile() error {
 		if k.Status == "" {
 			k.Status = KeyStatusActive
 		}
-		if k.Status != KeyStatusActive && k.Status != KeyStatusRevoked {
+		if k.Status != KeyStatusActive && k.Status != KeyStatusRevoked && k.Status != KeyStatusRetained {
 			return fmt.Errorf("broker: policy key %q has invalid status %q", k.KeyID, k.Status)
 		}
 		k.Scope = strings.ToLower(strings.TrimSpace(k.Scope))
@@ -275,7 +276,24 @@ func ResolveAcceptedTiers(adminAllowed, requested []attestation.Tier) (map[attes
 // RotateKey rotates the local daemon signing key at keyPath/pubPath and updates
 // policyPath so the previous public key is marked revoked and the new key is
 // registered as active (scope=local, max_tier=local-container) (REQ-MONO-077l AC3).
+// RetainedPublicKeyPath is where rotation stores the previous public key so
+// prior attestations can still verify (REQ-MONO-071h).
+func RetainedPublicKeyPath(keyPath, keyID string) string {
+	safe := strings.ReplaceAll(keyID, ":", "-")
+	return filepath.Join(filepath.Dir(keyPath), "retained", safe+".pub")
+}
+
 func RotateKey(keyPath, pubPath, policyPath string) (oldKeyID, newKeyID string, err error) {
+	return rotateKey(keyPath, pubPath, policyPath, false)
+}
+
+// RotateKeyRevoke rotates the daemon key and marks the previous key revoked
+// (REQ-MONO-077l pre-076 compromise workflow).
+func RotateKeyRevoke(keyPath, pubPath, policyPath string) (oldKeyID, newKeyID string, err error) {
+	return rotateKey(keyPath, pubPath, policyPath, true)
+}
+
+func rotateKey(keyPath, pubPath, policyPath string, revokeOld bool) (oldKeyID, newKeyID string, err error) {
 	if pubPath == "" {
 		pubPath = PublicKeyPath(keyPath)
 	}
@@ -327,6 +345,11 @@ func RotateKey(keyPath, pubPath, policyPath string) (oldKeyID, newKeyID string, 
 	if err := WritePublicKey(pubPath, newPriv); err != nil {
 		return "", "", err
 	}
+	if oldKeyID != "" && oldPub != nil {
+		if err := writeRetainedPublicKey(RetainedPublicKeyPath(keyPath, oldKeyID), oldPub); err != nil {
+			return "", "", err
+		}
+	}
 
 	var pol *Policy
 	if existing, perr := LoadPolicy(policyPath, nil); perr == nil {
@@ -341,10 +364,17 @@ func RotateKey(keyPath, pubPath, policyPath string) (oldKeyID, newKeyID string, 
 	}
 
 	if oldKeyID != "" && oldPub != nil {
+		status := KeyStatusRetained
+		note := "rotated out (retained for prior attestations)"
+		if revokeOld {
+			status = KeyStatusRevoked
+			note = "rotated out (revoked)"
+		}
 		found := false
 		for i := range pol.Keys {
 			if pol.Keys[i].KeyID == oldKeyID {
-				pol.Keys[i].Status = KeyStatusRevoked
+				pol.Keys[i].Status = status
+				pol.Keys[i].Note = note
 				found = true
 				break
 			}
@@ -354,9 +384,9 @@ func RotateKey(keyPath, pubPath, policyPath string) (oldKeyID, newKeyID string, 
 				KeyID:     oldKeyID,
 				PublicKey: base64.StdEncoding.EncodeToString(oldPub),
 				MaxTier:   attestation.TierLocalContainer,
-				Status:    KeyStatusRevoked,
+				Status:    status,
 				Scope:     KeyScopeLocal,
-				Note:      "rotated out (revoked)",
+				Note:      note,
 			})
 		}
 	}

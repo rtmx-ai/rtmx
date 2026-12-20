@@ -1,0 +1,3 @@
+Object Identifier,Object Heading,Object Text
+SYS-001,Power budget,"<p>The payload <i>shall</i> operate at 28 VDC.</p><img src=""power.png"">"
+SYS-002,Complex table,"<table><tr><td>OLE table</td></tr></table>"
