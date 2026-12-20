@@ -146,19 +146,20 @@ brews:
       (share/"rtmx").install "share/rtmx/verify-service.json" if File.exist?("share/rtmx/verify-service.json")
     custom_block: |
       def post_install
-        ohai "Enabling RTMX verification broker (Admin may be requested once)"
-        system bin/"rtmx", "broker", "install", "--prefix=#{prefix}"
+        ohai "Repairing RTMX verification broker (Admin may be requested once)"
+        system bin/"rtmx", "broker", "repair", "--prefix=#{prefix}", "--yes"
       rescue
-        opoo "Broker enable deferred; first `rtmx verify` will elevate once"
+        opoo "Broker repair deferred; first `rtmx verify` will elevate once"
       end
     caveats: |
       The verification broker ships with this formula. `brew install` /
-      `brew upgrade` run `post_install` to enable or reload it (Admin may
-      be requested once). If that step is skipped, the first `rtmx verify`
-      elevates once. Steady-state `rtmx verify` does not prompt.
+      `brew upgrade` run `post_install` to repair it, including legacy or
+      unhealthy installs (Admin may be requested once). If that step is
+      skipped, the first `rtmx verify` elevates once. A healthy broker
+      never prompts.
 
         rtmx broker status
-        rtmx broker install --prefix=#{prefix}   # manual / fleet
+        rtmx broker repair --prefix=#{prefix}   # manual / fleet
 
 scoops:
   - repository:

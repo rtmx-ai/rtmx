@@ -82,7 +82,7 @@ func TestLegacyRecordsRankBelowAllTiersAndPre076KeyRotates(t *testing.T) {
 	if err := WritePublicKey(pubPath, e.priv); err != nil {
 		t.Fatal(err)
 	}
-	oldID, newID, err := RotateKey(keyPath, pubPath, policyPath)
+	oldID, newID, err := RotateKeyRevoke(keyPath, pubPath, policyPath)
 	if err != nil {
 		t.Fatalf("RotateKey failed: %v", err)
 	}

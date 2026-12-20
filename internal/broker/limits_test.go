@@ -73,6 +73,33 @@ func TestBrokerEnforcesTimeoutOutputCapAndRunnerContainment(t *testing.T) {
 		}
 	})
 
+	t.Run("cgroup_memory_and_pids_defaults_are_wired", func(t *testing.T) {
+		// Portable: Config carries MaxMemoryBytes/MaxPIDs into runLimits; Linux
+		// applies them via cgroup v2 when available, other OS soft-skip.
+		if DefaultMaxMemoryBytes <= 0 || DefaultMaxPIDs <= 0 {
+			t.Fatal("cgroup defaults must be positive")
+		}
+		cat := catalogWith(t, CatalogEntry{
+			Name: "ok", Detect: []string{"ok.sh"}, Command: okCommand(),
+		})
+		cfg := Config{
+			WorkDir:        t.TempDir(),
+			Key:            priv,
+			Registry:       &Registry{Dir: t.TempDir()},
+			Catalog:        &cat,
+			MaxMemoryBytes: 32 << 20,
+			MaxPIDs:        16,
+			RunTimeout:     5 * time.Second,
+		}
+		res, err := cfg.Run(okReq(id, sha, pack))
+		if err != nil {
+			t.Fatalf("bounded run failed: %v", err)
+		}
+		if res == nil {
+			t.Fatal("expected attestation on a successful bounded run")
+		}
+	})
+
 	t.Run("runspace_disk_quota_stops_disk_flood", func(t *testing.T) {
 		cat := catalogWith(t, CatalogEntry{
 			Name:    "diskhog",

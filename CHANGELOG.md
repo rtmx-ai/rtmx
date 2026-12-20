@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- MCP `health` returns additive `project_root`, `db_path`, and `binding_source`
+  (`flag`, `env`, `roots`, `ancestor`). Startup stderr names the same fields
+  (REQ-MONO-071b). Marketplace pack minor bumped for the additive output.
+- Package post-install hooks and `rtmx verify` repair an unreachable or
+  unhealthy broker with at most one elevation. A healthy broker never prompts.
+  Elevate failure names `rtmx broker repair` (REQ-MONO-071i).
+
 ## [2.2.0] - 2026-12-01
 
 ### Added

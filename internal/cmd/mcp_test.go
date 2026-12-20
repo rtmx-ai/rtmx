@@ -27,13 +27,16 @@ func createMCPTestCmd() *cobra.Command {
 	var port int
 	var host string
 	var stdio, quiet bool
+	var project string
 	mcpCmd := &cobra.Command{
-		Use:  "mcp-server",
+		Use: "mcp-server",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mcpPort = port
 			mcpHost = host
 			mcpStdio = stdio
 			mcpQuiet = quiet
+			mcpProject = project
+			defer func() { mcpProject = "" }()
 			return runMCPServer(cmd, args)
 		},
 	}
@@ -41,6 +44,7 @@ func createMCPTestCmd() *cobra.Command {
 	mcpCmd.Flags().StringVar(&host, "host", "", "host to bind to")
 	mcpCmd.Flags().BoolVar(&stdio, "stdio", false, "use stdin/stdout transport")
 	mcpCmd.Flags().BoolVar(&quiet, "quiet", false, "suppress response size logging")
+	mcpCmd.Flags().StringVar(&project, "project", "", "RTMX project directory")
 	root.AddCommand(mcpCmd)
 	return root
 }
