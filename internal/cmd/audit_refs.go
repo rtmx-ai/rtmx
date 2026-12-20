@@ -129,7 +129,7 @@ func runAuditRefs(cmd *cobra.Command, asJSON, fix, yes, dryRun bool, mode string
 	if err != nil {
 		return fmt.Errorf("failed to load database: %w", err)
 	}
-	resolver := refs.Resolver{Root: root, Fallbacks: config.WorkspaceRoots(root)}
+	resolver := refs.Resolver{Root: root, Fallbacks: config.ResolverFallbacks(root)}
 
 	var fixState *auditFixState
 	if fix {

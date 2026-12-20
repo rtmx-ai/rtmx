@@ -20,6 +20,9 @@ func resetBootstrapFlags() func() {
 	origFromAsana := bootstrapFromAsana
 	origFromMonday := bootstrapFromMonday
 	origFromGitLab := bootstrapFromGitLab
+	origFromJama := bootstrapFromJama
+	origFromDoors := bootstrapFromDoors
+	origFromReqIF := bootstrapFromReqIF
 	origMerge := bootstrapMerge
 	origDryRun := bootstrapDryRun
 	origPrefix := bootstrapPrefix
@@ -31,6 +34,9 @@ func resetBootstrapFlags() func() {
 	bootstrapFromAsana = false
 	bootstrapFromMonday = false
 	bootstrapFromGitLab = false
+	bootstrapFromJama = ""
+	bootstrapFromDoors = ""
+	bootstrapFromReqIF = ""
 	bootstrapMerge = false
 	bootstrapDryRun = false
 	bootstrapPrefix = "REQ"
@@ -43,6 +49,9 @@ func resetBootstrapFlags() func() {
 		bootstrapFromAsana = origFromAsana
 		bootstrapFromMonday = origFromMonday
 		bootstrapFromGitLab = origFromGitLab
+		bootstrapFromJama = origFromJama
+		bootstrapFromDoors = origFromDoors
+		bootstrapFromReqIF = origFromReqIF
 		bootstrapMerge = origMerge
 		bootstrapDryRun = origDryRun
 		bootstrapPrefix = origPrefix
