@@ -31,14 +31,7 @@ func (db *Database) DetectMigration() MigrationResult {
 
 	for _, h := range header {
 		normalized := normalizeColumnName(h)
-		isStandard := false
-		for _, std := range standardColumns {
-			if normalized == std {
-				isStandard = true
-				break
-			}
-		}
-		if !isStandard {
+		if !isKnownColumn(normalized) {
 			result.ExtraColumns = append(result.ExtraColumns, h)
 		}
 	}

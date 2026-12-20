@@ -76,3 +76,28 @@ func TestWorkspaceRootsFindsEnclosingProject(t *testing.T) {
 		t.Fatalf("top-level project has no enclosing workspace, got %v", got)
 	}
 }
+
+func TestResolverFallbacksIncludeWorkspaceMemberRoots(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-072a")
+
+	ws := t.TempDir()
+	member := filepath.Join(ws, "member")
+	if err := os.MkdirAll(member, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	yaml := "rtmx:\n  database: .rtmx/database.csv\n  workspace:\n    projects:\n      - name: member\n        path: ./member\n"
+	if err := os.WriteFile(filepath.Join(ws, "rtmx.yaml"), []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(member, "rtmx.yaml"), []byte("rtmx:\n  database: .rtmx/database.csv\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := ResolverFallbacks(ws)
+	if len(got) != 1 || !sameDir(t, got[0], member) {
+		t.Fatalf("ResolverFallbacks(workspace) = %v, want [%s]", got, member)
+	}
+	got = ResolverFallbacks(member)
+	if len(got) != 1 || !sameDir(t, got[0], ws) {
+		t.Fatalf("ResolverFallbacks(member) = %v, want [%s]", got, ws)
+	}
+}

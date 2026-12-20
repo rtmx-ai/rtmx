@@ -68,6 +68,9 @@ func walkPackMCP(start string) []string {
 }
 
 func parseMCP(data []byte) (Server, error) {
+	if err := RejectPackCwd(data); err != nil {
+		return Server{}, err
+	}
 	var f mcpFile
 	if err := json.Unmarshal(data, &f); err != nil {
 		return Server{}, err

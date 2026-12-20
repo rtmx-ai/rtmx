@@ -42,6 +42,28 @@ var standardColumns = []string{
 	"external_id",
 }
 
+// Optional first-class hierarchy columns (REQ-MONO-078d). They are not part of
+// the 21-column core header; writers emit them only when a row uses them or
+// the loaded file already had them.
+var hierarchyColumns = []string{
+	"parent_id",
+	"allocation_level",
+}
+
+func isKnownColumn(name string) bool {
+	for _, std := range standardColumns {
+		if name == std {
+			return true
+		}
+	}
+	for _, col := range hierarchyColumns {
+		if name == col {
+			return true
+		}
+	}
+	return false
+}
+
 // Load loads a database from a CSV file.
 func Load(path string) (*Database, error) {
 	file, err := os.Open(path)
@@ -124,15 +146,8 @@ func ReadCSV(r io.Reader) (*Database, error) {
 		normalized := normalizeColumnName(col)
 		colIndex[normalized] = i
 
-		// Track extra columns not in standard set
-		isStandard := false
-		for _, std := range standardColumns {
-			if normalized == std {
-				isStandard = true
-				break
-			}
-		}
-		if !isStandard {
+		// Track extra columns not in the known first-class set
+		if !isKnownColumn(normalized) {
 			extraCols = append(extraCols, col)
 		}
 	}
@@ -198,6 +213,11 @@ func (db *Database) WriteCSV(w io.Writer) error {
 	// Build header
 	header := make([]string, len(standardColumns))
 	copy(header, standardColumns)
+	if db.shouldWriteHierarchyColumns() {
+		header = append(header, hierarchyColumns...)
+		delete(extraCols, "parent_id")
+		delete(extraCols, "allocation_level")
+	}
 	extraColsList := make([]string, 0, len(extraCols))
 	for col := range extraCols {
 		extraColsList = append(extraColsList, col)
@@ -281,6 +301,8 @@ func parseRow(record []string, colIndex map[string]int, extraCols []string) (*Re
 	req.CompletedDate = getValue("completed_date")
 	req.RequirementFile = getValue("requirement_file")
 	req.ExternalID = getValue("external_id")
+	req.ParentID = getValue("parent_id")
+	req.AllocationLevel = getValue("allocation_level")
 
 	// Parse status
 	statusStr := getValue("status")
@@ -387,6 +409,10 @@ func formatRow(req *Requirement, header []string) []string {
 			row[i] = req.RequirementFile
 		case "external_id":
 			row[i] = req.ExternalID
+		case "parent_id":
+			row[i] = req.ParentID
+		case "allocation_level":
+			row[i] = req.AllocationLevel
 		default:
 			// Extra column
 			if val, ok := req.Extra[col]; ok {
@@ -396,6 +422,21 @@ func formatRow(req *Requirement, header []string) []string {
 	}
 
 	return row
+}
+
+func (db *Database) shouldWriteHierarchyColumns() bool {
+	for _, col := range db.originalHeader {
+		n := normalizeColumnName(col)
+		if n == "parent_id" || n == "allocation_level" {
+			return true
+		}
+	}
+	for _, req := range db.All() {
+		if strings.TrimSpace(req.ParentID) != "" || strings.TrimSpace(req.AllocationLevel) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // FindDatabase searches for a database file starting from the given path.

@@ -1,0 +1,17 @@
+{
+  "writers": {
+    "internal/cmd/doctor_mcp_fix.go": "53026dd90ebf50cbfa394b6ffd304ab667eb948d3aba5de2f42bd82eabbd4ef4",
+    "internal/cmd/plugin_emit.go": "e56ea9e326443c1409b6ecbc40f78ba488f87f667958bac78ea6af394a29775e",
+    "internal/agentpack/mcp.json": "229a64b9bf27fb4c30beff05754c019daab546b19d01b4c33897c77786aa4f6f",
+    "internal/broker/provision.go": "0a41f9f52342ab8f757699815d501b3850d36a0b7ebfb3ebb03e36c1a9b9b615",
+    "internal/broker/repair.go": "56b06e3f31c5bd36d10f5df294ae903df96f7322291d913ad3cb9ac955b10417",
+    "internal/broker/account.go": "d04169b8bd7fc16c37048fa6d686891201df0ec1e438b26a665633d6969d2b3e",
+    "packaging/nfpm/postinstall.sh": "92c9fcb7ecc8a04391d48a0d51d4f43c91120a47faf97abb46b3ac5cdd52fa39",
+    ".goreleaser.yaml": "20f5b7b2330f535654376e94a086c178ab4c16f615decb68031abd686b755f18"
+  },
+  "fixtures": {
+    "internal/cmd/testdata/host-state/upgrade/mcp-unlabeled-cwd.json": "3a5a0365fc009bf5173c8a23c93d6183f8af80d0eabf161396cc4936c47ffaad",
+    "internal/broker/testdata/host-state/upgrade/2.0.1/fixture.json": "f2212c2661f98807a8bfbdcdfaa725a60a4d5f2192a15c2b5b2fbfc1ef9ddcb7",
+    "internal/broker/testdata/host-state/upgrade/2.0.3/fixture.json": "e1d5e5a17c19b48f6f3f84790f3d55488f1b1102109c787613ec48a7067726b1"
+  }
+}
