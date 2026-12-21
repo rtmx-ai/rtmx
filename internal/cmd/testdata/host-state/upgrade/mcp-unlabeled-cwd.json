@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "rtmx": {
+      "command": "rtmx",
+      "args": ["mcp-server", "--stdio"],
+      "cwd": "/legacy/rtmx-project"
+    }
+  }
+}

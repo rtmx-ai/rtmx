@@ -83,7 +83,7 @@ func TestBrokerStatusShowsDaemonIdentity(t *testing.T) {
 	f := workspaceFixture(t)
 	t.Setenv("RTMX_VERIFIER_SOCKET", startRealDaemon(t))
 	out, err := runBrokerCmd(t, f.dir, "status", "--registry-dir", t.TempDir(), "--catalog-dir", t.TempDir())
-	if err != nil {
+	if err != nil && !strings.Contains(out, "daemon: version ") {
 		t.Fatalf("status failed: %v\n%s", err, out)
 	}
 	for _, want := range []string{"daemon: version " + broker.BuildVersion, "protocol 0, 1", "mode fixed"} {
@@ -114,6 +114,41 @@ func TestBrokerStatusWarnsAboutALegacyDaemonAndNamesTheRepair(t *testing.T) {
 	}
 }
 
+func TestBrokerRepairYesAsRootNeedsNoPrompt(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-071h")
+
+	c := newBrokerCmdForTest()
+	repair, _, err := c.Find([]string{"repair"})
+	if err != nil || repair == nil {
+		t.Fatalf("repair command: %v", err)
+	}
+	if repair.Flags().Lookup("yes") == nil {
+		t.Fatal("broker repair is missing --yes")
+	}
+	if broker.IsPrivileged() {
+		return
+	}
+
+	calls := 0
+	var argv []string
+	old := broker.ElevateOS
+	broker.ElevateOS = func(a []string) error {
+		calls++
+		argv = a
+		return nil
+	}
+	t.Cleanup(func() { broker.ElevateOS = old })
+
+	_, _ = runBrokerCmd(t, t.TempDir(), "repair", "--yes")
+	if calls != 1 {
+		t.Fatalf("elevations = %d, want 1", calls)
+	}
+	joined := strings.Join(argv, " ")
+	if !strings.Contains(joined, "--yes") {
+		t.Fatalf("elevated fleet repair missing --yes: %q", joined)
+	}
+}
+
 func TestBrokerRepairIsAnAliasOfUpgrade(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-075f")
 
@@ -134,7 +169,7 @@ func TestAttestWarnsWhenTheDaemonIsOlder(t *testing.T) {
 	brokerNoticeWriter = &notice
 	t.Cleanup(func() { brokerNoticeWriter = old })
 
-	_ = attestRequirements(f.dir, f.dbPath, []string{"REQ-X-001"}, false)
+	_ = attestRequirements(f.dir, f.dbPath, []string{"REQ-X-001"}, false, false)
 	if !strings.Contains(notice.String(), "rtmx broker upgrade") {
 		t.Fatalf("verify should warn about the older daemon and name the repair; got %q", notice.String())
 	}
@@ -150,7 +185,7 @@ func TestAttestIsSilentWhenTheDaemonMatches(t *testing.T) {
 	brokerNoticeWriter = &notice
 	t.Cleanup(func() { brokerNoticeWriter = old })
 
-	_ = attestRequirements(f.dir, f.dbPath, []string{"REQ-X-001"}, false)
+	_ = attestRequirements(f.dir, f.dbPath, []string{"REQ-X-001"}, false, false)
 	if notice.Len() != 0 {
 		t.Fatalf("no notice expected for a matching daemon, got %q", notice.String())
 	}

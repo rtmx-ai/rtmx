@@ -42,6 +42,14 @@ type CrossRepoOptions struct {
 	// Requires Branch to be set.
 	PR bool
 
+	// DestAlias is the source project's registered remote alias for DstDir.
+	// When set, provenance uses sync:DestAlias:REQ-ID (REQ-MONO-081a).
+	DestAlias string
+
+	// SourceAlias is the destination project's registered remote alias for
+	// SrcDir. When set, the destination provenance uses sync:SourceAlias:REQ-ID.
+	SourceAlias string
+
 	// RunCmd is an optional command runner for testability.
 	// If nil, defaultCommandRunner is used.
 	RunCmd CommandRunner
@@ -98,6 +106,30 @@ func repoName(dir string) string {
 // buildExternalID creates an external_id link string.
 func buildExternalID(repoDir, reqID string) string {
 	return repoName(repoDir) + "/" + reqID
+}
+
+// buildCrossRepoLink prefers a resolvable sync:ALIAS:REQ-ID reference when the
+// counterpart is a registered remote. Directory basename is the Community
+// fallback for local checkouts with no alias (REQ-MONO-081a).
+func buildCrossRepoLink(alias, repoDir, reqID string) string {
+	if strings.TrimSpace(alias) != "" {
+		return "sync:" + alias + ":" + reqID
+	}
+	return buildExternalID(repoDir, reqID)
+}
+
+// applyCrossRepoProvenance records a cross-repo link without clobbering an
+// existing PM external_id or alm_object_id. Empty external_id takes the link.
+func applyCrossRepoProvenance(req *database.Requirement, link string) {
+	if req.Dependencies == nil {
+		req.Dependencies = make(database.StringSet)
+	}
+	if strings.HasPrefix(link, "sync:") {
+		req.Dependencies.Add(link)
+	}
+	if strings.TrimSpace(req.ExternalID) == "" {
+		req.ExternalID = link
+	}
 }
 
 // validateCrossRepo performs common validation for move/clone operations.
@@ -212,8 +244,8 @@ func MoveRequirement(srcDB, dstDB *database.Database, reqID string, opts CrossRe
 		targetID = opts.TargetID
 	}
 
-	srcExtID := buildExternalID(opts.DstDir, targetID)
-	dstExtID := buildExternalID(opts.SrcDir, reqID)
+	srcExtID := buildCrossRepoLink(opts.DestAlias, opts.DstDir, targetID)
+	dstExtID := buildCrossRepoLink(opts.SourceAlias, opts.SrcDir, reqID)
 
 	result := &CrossRepoResult{
 		MovedID:          targetID,
@@ -249,7 +281,7 @@ func MoveRequirement(srcDB, dstDB *database.Database, reqID string, opts CrossRe
 	// Clone the requirement for the destination
 	dstReq := srcReq.Clone()
 	dstReq.ReqID = targetID
-	dstReq.ExternalID = dstExtID
+	applyCrossRepoProvenance(dstReq, dstExtID)
 
 	// Update requirement_file for the destination if it exists
 	if srcReq.RequirementFile != "" {
@@ -262,7 +294,7 @@ func MoveRequirement(srcDB, dstDB *database.Database, reqID string, opts CrossRe
 	}
 
 	// Set provenance link on source
-	srcReq.ExternalID = srcExtID
+	applyCrossRepoProvenance(srcReq, srcExtID)
 
 	// Copy spec file if it exists
 	copied, err := copySpecFile(opts.SrcDir, opts.DstDir, srcReq, targetID)
@@ -298,8 +330,8 @@ func CloneRequirement(srcDB, dstDB *database.Database, reqID string, opts CrossR
 		targetID = opts.TargetID
 	}
 
-	srcExtID := buildExternalID(opts.DstDir, targetID)
-	dstExtID := buildExternalID(opts.SrcDir, reqID)
+	srcExtID := buildCrossRepoLink(opts.DestAlias, opts.DstDir, targetID)
+	dstExtID := buildCrossRepoLink(opts.SourceAlias, opts.SrcDir, reqID)
 
 	result := &CrossRepoResult{
 		ClonedID:         targetID,
@@ -335,7 +367,7 @@ func CloneRequirement(srcDB, dstDB *database.Database, reqID string, opts CrossR
 	// Clone the requirement for the destination
 	dstReq := srcReq.Clone()
 	dstReq.ReqID = targetID
-	dstReq.ExternalID = dstExtID
+	applyCrossRepoProvenance(dstReq, dstExtID)
 
 	// Update requirement_file for the destination if it exists
 	if srcReq.RequirementFile != "" {
@@ -348,7 +380,7 @@ func CloneRequirement(srcDB, dstDB *database.Database, reqID string, opts CrossR
 	}
 
 	// Set provenance link on source (original stays in place)
-	srcReq.ExternalID = srcExtID
+	applyCrossRepoProvenance(srcReq, srcExtID)
 
 	// Copy spec file if it exists
 	copied, err := copySpecFile(opts.SrcDir, opts.DstDir, srcReq, targetID)

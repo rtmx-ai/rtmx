@@ -237,6 +237,37 @@ func TestApplyViewDerivesParentFromChildren(t *testing.T) {
 	}
 }
 
+func TestChildDerivedViewsIgnoreParentID(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-078d") // AC3: Child-derived views remain compatible
+
+	root := t.TempDir()
+	write(t, root, "a_test.go", "package a\n\nfunc TestA(t *testing.T) {}\nfunc TestB(t *testing.T) {}\n")
+
+	allocOnly := req("REQ-ALLOC", database.StatusComplete, "a_test.go", "TestA")
+	allocOnly.ParentID = "REQ-P"
+	depChild := req("REQ-DEP", database.StatusPartial, "a_test.go", "TestB")
+	p := parent("REQ-P", database.StatusPartial, "REQ-DEP")
+	db := viewDB(t, allocOnly, depChild, p)
+
+	res := (Resolver{Root: root}).ApplyViewDetailed(db)
+	if db.Get("REQ-P").Status == database.StatusComplete {
+		t.Fatal("parent_id children must not close a Child Requirements parent")
+	}
+	if len(res.Derived) != 0 {
+		t.Fatalf("derived = %v, want none while dependency child is PARTIAL", res.Derived)
+	}
+
+	db.Get("REQ-DEP").Status = database.StatusComplete
+	db.Get("REQ-P").Status = database.StatusPartial
+	res = (Resolver{Root: root}).ApplyViewDetailed(db)
+	if db.Get("REQ-P").Status != database.StatusComplete {
+		t.Fatal("Child Requirements parent must still derive COMPLETE from dependencies")
+	}
+	if strings.Join(res.Derived, ",") != "REQ-P" {
+		t.Fatalf("derived = %v, want REQ-P", res.Derived)
+	}
+}
+
 func TestApplyViewDerivationIgnoresRowsThatAreNotParents(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-072n")
 

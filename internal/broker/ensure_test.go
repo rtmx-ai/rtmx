@@ -17,6 +17,7 @@ func TestEnsureBrokerInstalledSkipsWhenReachable(t *testing.T) {
 		SocketPath: "dummy.sock",
 		MarkerDir:  t.TempDir(),
 		Reachable:  func(string) bool { return true },
+		Health:     func() string { return HealthHealthy },
 		Elevate: func([]string) error {
 			elevated = true
 			return nil
@@ -39,9 +40,15 @@ func TestEnsureBrokerInstalledElevatesOnceWhenMissing(t *testing.T) {
 		SocketPath: "missing.sock",
 		MarkerDir:  marker,
 		Reachable:  func(string) bool { return reachable },
+		Health: func() string {
+			if reachable {
+				return HealthHealthy
+			}
+			return HealthBroken
+		},
 		Elevate: func(argv []string) error {
 			calls++
-			if len(argv) < 3 || argv[1] != "broker" || argv[2] != "install" {
+			if len(argv) < 3 || argv[1] != "broker" || argv[2] != "repair" {
 				t.Fatalf("argv = %v", argv)
 			}
 			reachable = true
@@ -68,6 +75,7 @@ func TestEnsureBrokerInstalledRespectsCooldown(t *testing.T) {
 		SocketPath: "missing.sock",
 		MarkerDir:  dir,
 		Reachable:  func(string) bool { return false },
+		Health:     func() string { return HealthBroken },
 		Elevate: func([]string) error {
 			elevated = true
 			return nil
@@ -87,6 +95,7 @@ func TestEnsureBrokerInstalledSkipElevate(t *testing.T) {
 		MarkerDir:   t.TempDir(),
 		SkipElevate: true,
 		Reachable:   func(string) bool { return false },
+		Health:      func() string { return HealthBroken },
 		Elevate: func([]string) error {
 			t.Fatal("elevate must not run")
 			return nil
@@ -104,8 +113,14 @@ func TestEnsureBrokerInstalledPreferUpgrade(t *testing.T) {
 		MarkerDir:     t.TempDir(),
 		PreferUpgrade: true,
 		Reachable:     func(string) bool { return reachable },
+		Health: func() string {
+			if reachable {
+				return HealthHealthy
+			}
+			return HealthBroken
+		},
 		Elevate: func(argv []string) error {
-			if argv[2] != "upgrade" {
+			if argv[2] != "repair" {
 				t.Fatalf("argv = %v", argv)
 			}
 			reachable = true
@@ -123,6 +138,7 @@ func TestEnsureBrokerInstalledElevateFailure(t *testing.T) {
 		SocketPath: "missing.sock",
 		MarkerDir:  dir,
 		Reachable:  func(string) bool { return false },
+		Health:     func() string { return HealthBroken },
 		Elevate:    func([]string) error { return errors.New("denied") },
 	})
 	if err == nil {

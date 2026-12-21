@@ -18,6 +18,7 @@ var (
 	brokerSourceBinary string
 	brokerPrefix       string
 	brokerGoRoot       string
+	brokerYes          bool
 )
 
 const brokerLong = `The verification broker ships inside the rtmx package. Enabling or
@@ -25,8 +26,8 @@ reloading it requires administrator rights (REQ-MONO-069j): create the
 verifier account, install the LaunchDaemon/systemd unit, and place the
 signing key.
 
-Package post-install hooks and the first rtmx verify with a missing broker
-elevate once automatically. Steady-state verify does not prompt.
+Package post-install hooks and the first rtmx verify with a missing or
+unhealthy broker elevate once automatically. A healthy broker never prompts.
 
   rtmx broker install    # elevates if needed
   rtmx broker upgrade
@@ -112,6 +113,7 @@ specific command instead.`,
 	upgrade.Flags().StringVar(&brokerSourceBinary, "binary", "", "path to packaged verify binary (default: discover next to rtmx)")
 	for _, c := range []*cobra.Command{install, upgrade} {
 		c.Flags().StringVar(&brokerGoRoot, "go-root", "", "GOROOT to copy into the root-owned toolchain the daemon runs (default: detected from go on PATH)")
+		c.Flags().BoolVar(&brokerYes, "yes", false, "run unattended without prompting")
 	}
 	root.PersistentFlags().StringVar(&brokerPrefix, "prefix", "", "package prefix that stages libexec/share (Homebrew Cellar)")
 	for _, c := range []*cobra.Command{register, status} {
@@ -129,12 +131,14 @@ specific command instead.`,
 	}
 	rotateKey.Flags().String("key", broker.DefaultPackagePaths().KeyPath, "daemon private key path")
 	rotateKey.Flags().String("policy", broker.DefaultPolicyPath(), "machine policy/keyring path")
-	root.AddCommand(install, upgrade, status, register, rotateKey)
+	rotateKey.Flags().Bool("revoke", false, "mark the previous key revoked instead of retaining it for prior attestations")
+	root.AddCommand(install, upgrade, status, register, rotateKey, newBrokerCIAttestCmd())
 	return root
 }
 
 func newBrokerCmdForTest() *cobra.Command {
 	brokerRegistryDir, brokerPrefix, brokerSourceBinary, brokerCatalogDir, brokerGoRoot = "", "", "", "", ""
+	brokerYes = false
 	return newBrokerCmd()
 }
 
@@ -179,12 +183,28 @@ func reportDaemonIdentity(cmd *cobra.Command, sock string) {
 	}
 }
 
+func brokerInstallRoot() string {
+	return os.Getenv("RTMX_BROKER_INSTALL_ROOT")
+}
+
 func runBrokerStatus(cmd *cobra.Command, _ []string) error {
+	paths := broker.DefaultPackagePaths()
+	root := brokerInstallRoot()
+	cmd.Printf("install: %s\n", broker.ClassifyInstall(root, paths))
 	sock := os.Getenv(envVerifierSocket)
 	if sock == "" {
 		sock = broker.DefaultBrokerSocket()
 	}
 	reachable := broker.SocketReachable(sock)
+	diag := broker.DiagnoseBroker(broker.DiagnoseOptions{
+		Root:            root,
+		Paths:           paths,
+		SocketReachable: reachable,
+	})
+	cmd.Printf("health: %s\n", diag.Health)
+	for _, f := range diag.Findings {
+		cmd.Printf("finding: %s: %s; remedy: %s\n", f.Code, f.Message, f.Remedy)
+	}
 	if reachable {
 		cmd.Printf("broker: reachable at %s\n", sock)
 		reportDaemonIdentity(cmd, sock)
@@ -202,8 +222,8 @@ func runBrokerStatus(cmd *cobra.Command, _ []string) error {
 		cmd.Printf("public key: %s\n", pubPath)
 	}
 	reportProjectResolution(cmd)
-	if !reachable {
-		return NewExitError(1, "broker not installed or not running")
+	if diag.Health != broker.HealthHealthy {
+		return NewExitError(1, "broker is not healthy")
 	}
 	return nil
 }
@@ -307,17 +327,30 @@ func runBrokerRotateKey(cmd *cobra.Command, _ []string) error {
 		if err != nil {
 			return err
 		}
-		if err := broker.ElevateOS([]string{exe, "broker", "rotate-key", "--key", keyPath, "--policy", policyPath}); err != nil {
+		elevated := []string{exe, "broker", "rotate-key", "--key", keyPath, "--policy", policyPath}
+		if revoke, _ := cmd.Flags().GetBool("revoke"); revoke {
+			elevated = append(elevated, "--revoke")
+		}
+		if err := broker.ElevateOS(elevated); err != nil {
 			return fmt.Errorf("%w\n(rotate-key needs administrator rights; run: sudo rtmx broker rotate-key)", err)
 		}
 		return nil
 	}
-	oldID, newID, err := broker.RotateKey(keyPath, broker.PublicKeyPath(keyPath), policyPath)
+	revoke, _ := cmd.Flags().GetBool("revoke")
+	rotate := broker.RotateKey
+	if revoke {
+		rotate = broker.RotateKeyRevoke
+	}
+	oldID, newID, err := rotate(keyPath, broker.PublicKeyPath(keyPath), policyPath)
 	if err != nil {
 		return err
 	}
 	if oldID != "" {
-		cmd.Printf("rotated signing key: revoked %s, activated %s (policy: %s)\n", oldID, newID, policyPath)
+		verb := "retained"
+		if revoke {
+			verb = "revoked"
+		}
+		cmd.Printf("rotated signing key: %s %s, activated %s (policy: %s)\n", verb, oldID, newID, policyPath)
 	} else {
 		cmd.Printf("initialized signing key: activated %s (policy: %s)\n", newID, policyPath)
 	}
@@ -342,6 +375,9 @@ func runBrokerInstall(cmd *cobra.Command, _ []string) error {
 		if goRoot := resolveGoRoot(brokerGoRoot); goRoot != "" {
 			args = append(args, "--go-root", goRoot)
 		}
+		if brokerYes {
+			args = append(args, "--yes")
+		}
 		if err := broker.ElevateOS(args); err != nil {
 			return fmt.Errorf("%w\n(hint: %s)", err, broker.BrokerInstallHint)
 		}
@@ -362,13 +398,20 @@ func runBrokerInstall(cmd *cobra.Command, _ []string) error {
 	if goRoot == "" && brokerGoRoot == "" {
 		cmd.PrintErrln("note: no Go installation found, so the daemon will run only operating-system tools; pass --go-root to provision one")
 	}
-	plan := broker.InstallPlan{Layout: broker.InstallLayout{
+	result, err := broker.RepairInstallReport(broker.InstallLayout{
 		SourceBinary: src,
 		Paths:        paths,
 		GoRoot:       goRoot,
-	}}
-	if err := plan.Apply(); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("%w\n(hint: run as root/administrator: %s)", err, broker.BrokerInstallHint)
+	}
+	if len(result.Changes) == 0 {
+		cmd.Println("no changes")
+	} else {
+		for _, change := range result.Changes {
+			cmd.Printf("changed: %s\n", change)
+		}
 	}
 	if err := enableBrokerService(paths); err != nil {
 		return fmt.Errorf("broker files installed but service enable failed: %w", err)
