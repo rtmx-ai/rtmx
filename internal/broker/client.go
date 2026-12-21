@@ -74,15 +74,25 @@ func (c Client) submit(ids []string, commitSHA string) (*Result, error) {
 	if sock == "" {
 		sock = DefaultBrokerSocket()
 	}
-	if SocketReachable(sock) || c.SocketPath != "" {
+	// A pinned socket (advisory steady state or RTMX_VERIFIER_SOCKET) never
+	// elevates. Required / --attest leaves SocketPath empty so an unreachable
+	// or unhealthy broker may repair once (REQ-MONO-069j / REQ-MONO-071i).
+	if c.SocketPath != "" {
 		return DialSubmit(sock, req)
 	}
-	// Package hooks usually enable the broker; if it is still missing, elevate
-	// once then connect without further prompts (REQ-MONO-069j).
-	if err := EnsureBrokerInstalled(EnsureOptions{SocketPath: sock}); err != nil {
-		return nil, err
+	if liveBrokerHealth(sock) != HealthHealthy {
+		if err := EnsureBrokerInstalled(EnsureOptions{SocketPath: sock}); err != nil {
+			return nil, err
+		}
 	}
 	return DialSubmit(sock, req)
+}
+
+// liveBrokerHealth classifies the packaged broker. Tests replace it.
+var liveBrokerHealth = func(sock string) string {
+	return DiagnoseBroker(DiagnoseOptions{
+		SocketReachable: SocketReachable(sock),
+	}).Health
 }
 
 // SubmitResultsFile is refused. A results file alone is not authority

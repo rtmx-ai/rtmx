@@ -57,6 +57,16 @@ func WritePublicKey(path string, priv ed25519.PrivateKey) error {
 	return os.Rename(name, path)
 }
 
+func writeRetainedPublicKey(path string, pub ed25519.PublicKey) error {
+	if len(pub) != ed25519.PublicKeySize {
+		return fmt.Errorf("broker: invalid public key")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, pub, 0o644)
+}
+
 // LoadPublicKey reads a raw 32-byte ed25519 public key.
 func LoadPublicKey(path string) (ed25519.PublicKey, error) {
 	raw, err := os.ReadFile(path)

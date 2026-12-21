@@ -152,6 +152,14 @@ func (db *Database) Update(reqID string, updates map[string]interface{}) error {
 			if s, ok := value.(string); ok {
 				req.CompletedDate = s
 			}
+		case "parent_id":
+			if s, ok := value.(string); ok {
+				req.ParentID = s
+			}
+		case "allocation_level":
+			if s, ok := value.(string); ok {
+				req.AllocationLevel = s
+			}
 		// Add more fields as needed
 		default:
 			// Store unknown fields in Extra

@@ -27,6 +27,8 @@ type runLimits struct {
 	MaxOutputBytes   int
 	MaxRunSpaceBytes int64
 	MaxRunSpaceFiles int
+	MaxMemoryBytes   int64 // cgroup memory.max; zero → DefaultMaxMemoryBytes
+	MaxPIDs          int   // cgroup pids.max; zero → DefaultMaxPIDs
 	quotaPollPeriod  time.Duration // optional override for fast unit tests
 }
 
@@ -156,6 +158,16 @@ func runCommandBounded(exe string, args []string, runDir string, env []string, a
 		return nil, fmt.Errorf("broker: configured command failed: %w", err)
 	}
 	pid := cmd.Process.Pid
+
+	cg, cgErr := startRunCgroup(pid, lim)
+	if cgErr != nil {
+		cleanupRunProcesses(pid, as)
+		_ = cmd.Wait()
+		return nil, cgErr
+	}
+	defer func() {
+		cg.destroy()
+	}()
 
 	// Always sweep the process group and runner UID when returning, even after
 	// a passing exit, so a setsid/double-forked child cannot outlive the run.

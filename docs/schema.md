@@ -33,6 +33,21 @@ The core schema provides all essential fields for basic requirements traceabilit
 | 19 | `completed_date` | date | No | When completed (YYYY-MM-DD) |
 | 20 | `requirement_file` | string | No | Path to detailed specification markdown |
 
+## ALM hierarchy columns (REQ-MONO-078d)
+
+The `alm` schema extends core with optional first-class allocation columns.
+Existing 21-column databases remain valid; writers emit these columns only
+when a row uses them or the loaded file already had them.
+
+| Column | Type | Required | Description |
+|--------|------|----------|-------------|
+| `parent_id` | string | No | Parent requirement ID from SPEC-HIERARCHY. Allocation walks this field, not Child Requirements `dependencies`. |
+| `allocation_level` | enum | No | One of `SYSTEM`, `SUBSYSTEM`, `SOFTWARE`, `TEST`. |
+
+`rtmx tree` and `rtmx trace --upstream/--downstream` walk `parent_id`. A cycle
+is rejected. A SPEC-OBJECT under two parents is reported and is not collapsed
+to one `parent_id`.
+
 ## Field Details
 
 ### Status Values

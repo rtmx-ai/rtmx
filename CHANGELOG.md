@@ -5,6 +5,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- MCP `health` returns additive `project_root`, `db_path`, and `binding_source`
+  (`flag`, `env`, `roots`, `ancestor`). Startup stderr names the same fields
+  (REQ-MONO-071b). Marketplace pack minor bumped for the additive output.
+- Package post-install hooks and `rtmx verify` repair an unreachable or
+  unhealthy broker with at most one elevation. A healthy broker never prompts.
+  Elevate failure names `rtmx broker repair` (REQ-MONO-071i).
+- Release gate for host-state writers: upgrade fixtures for unlabeled MCP
+  cwd pins and broker 2.0.1/2.0.3, CI fails a writer change without a fixture
+  update, and `docs/HOST_STATE_MIGRATION.md` lists detect and repair commands
+  (REQ-MONO-071k).
+- `rtmx health` reports attested counts per tier on the attestation check
+  (`attested tiers: local-isolated=1`). Required mode still honors named
+  `verify.accepted_tiers` (REQ-MONO-074d).
+- First-class `parent_id` and `allocation_level` columns, the `alm` schema,
+  and net-new `rtmx tree` / `rtmx trace --upstream|--downstream` commands walk
+  SPEC-HIERARCHY allocation without using Child Requirements dependencies
+  (REQ-MONO-078d). Cycles and multi-parent reuse fail closed.
+
 ## [2.2.0] - 2026-12-01
 
 ### Added

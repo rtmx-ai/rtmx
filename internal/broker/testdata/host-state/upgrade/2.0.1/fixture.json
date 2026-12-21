@@ -1,0 +1,6 @@
+{
+  "release": "2.0.1",
+  "missing_account": true,
+  "missing_manifest": true,
+  "socket_mode": "0660"
+}

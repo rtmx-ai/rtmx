@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/rtmx-ai/rtmx/internal/attestation"
 	"github.com/rtmx-ai/rtmx/internal/broker"
 	"github.com/rtmx-ai/rtmx/internal/config"
 	"github.com/rtmx-ai/rtmx/internal/database"
@@ -17,6 +18,7 @@ import (
 )
 
 var healthJSON bool
+var healthRollup bool
 
 var healthCmd = &cobra.Command{
 	Use:   "health",
@@ -28,12 +30,17 @@ Exit codes:
   1  Warnings present (non-blocking issues)
   2  Errors present (blocking issues)
 
-Use --json for machine-readable output in CI/CD pipelines.`,
+Use --json for machine-readable output in CI/CD pipelines.
+
+Local single-repo health stays available under entitlement-v1 never_gates.
+--rollup aggregates immediate linked repositories and requires Team or
+Enterprise (RTMX_ENTITLEMENT=team|enterprise).`,
 	RunE: runHealth,
 }
 
 func init() {
 	healthCmd.Flags().BoolVar(&healthJSON, "json", false, "output as JSON")
+	healthCmd.Flags().BoolVar(&healthRollup, "rollup", false, "Sync-backed cross-repo health rollup (Team or Enterprise)")
 }
 
 // CheckStatus represents the result of a single health check.
@@ -48,11 +55,11 @@ const (
 
 // HealthCheck represents an individual health check result.
 type HealthCheck struct {
-	Name        string      `json:"name"`
-	Status      CheckStatus `json:"status"`
-	Message     string      `json:"message"`
-	IsBlocking  bool        `json:"is_blocking,omitempty"`
-	Details     interface{} `json:"details,omitempty"`
+	Name       string      `json:"name"`
+	Status     CheckStatus `json:"status"`
+	Message    string      `json:"message"`
+	IsBlocking bool        `json:"is_blocking,omitempty"`
+	Details    interface{} `json:"details,omitempty"`
 }
 
 // StatusConsistencyDetail describes a single status consistency violation.
@@ -74,19 +81,19 @@ type HealthResult struct {
 		Failed   int `json:"failed"`
 		Skipped  int `json:"skipped"`
 	} `json:"summary"`
-	Stats    struct {
-		Total          int     `json:"total"`
-		Complete       int     `json:"complete"`
-		Partial        int     `json:"partial"`
-		Missing        int     `json:"missing"`
-		Completion     float64 `json:"completion_percent"`
-		WithTests      int     `json:"with_tests"`
-		WithoutTests   int     `json:"without_tests"`
-		Blocked        int     `json:"blocked"`
-		CycleCount     int     `json:"cycle_count"`
-		OrphanedDeps       int     `json:"orphaned_deps"`
-		MissingRecip       int     `json:"missing_reciprocity"`
-		StatusConsistency  int     `json:"status_consistency"`
+	Stats struct {
+		Total             int     `json:"total"`
+		Complete          int     `json:"complete"`
+		Partial           int     `json:"partial"`
+		Missing           int     `json:"missing"`
+		Completion        float64 `json:"completion_percent"`
+		WithTests         int     `json:"with_tests"`
+		WithoutTests      int     `json:"without_tests"`
+		Blocked           int     `json:"blocked"`
+		CycleCount        int     `json:"cycle_count"`
+		OrphanedDeps      int     `json:"orphaned_deps"`
+		MissingRecip      int     `json:"missing_reciprocity"`
+		StatusConsistency int     `json:"status_consistency"`
 		// References is the resolved view of test references (REQ-MONO-072b).
 		References *refs.Summary `json:"references,omitempty"`
 	} `json:"stats"`
@@ -127,6 +134,10 @@ func runHealth(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	if healthRollup && !crossRepoRollupEntitled() {
+		return fmt.Errorf("sync-backed cross-repo health rollup requires Team or Enterprise entitlement")
+	}
+
 	// Run health checks
 	result := runHealthChecksFull(db, cfg, rep, root)
 
@@ -141,6 +152,31 @@ func runHealthChecks(db *database.Database, cfg *config.Config) *HealthResult {
 	return runHealthChecksWithAttestation(db, cfg, nil)
 }
 
+// formatAttestedTierMix returns a stable "tier=count" list for health/status
+// reporting (REQ-MONO-074d).
+func formatAttestedTierMix(byTier map[attestation.Tier]int) string {
+	if len(byTier) == 0 {
+		return ""
+	}
+	tiers := make([]string, 0, len(byTier))
+	for t := range byTier {
+		tiers = append(tiers, string(t))
+	}
+	sort.Strings(tiers)
+	parts := make([]string, 0, len(tiers))
+	for _, t := range tiers {
+		parts = append(parts, fmt.Sprintf("%s=%d", t, byTier[attestation.Tier(t)]))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func attestationHealthMessage(base string, rep *attestationReport) string {
+	if mix := formatAttestedTierMix(rep.Summary.ByTier); mix != "" {
+		return base + "; attested tiers: " + mix
+	}
+	return base
+}
+
 // checkAttestation reports COMPLETE rows lacking a verifying attestation. It is
 // a failure in required mode and a warning in advisory mode.
 func checkAttestation(rep *attestationReport, result *HealthResult) {
@@ -151,23 +187,32 @@ func checkAttestation(rep *attestationReport, result *HealthResult) {
 	switch {
 	case rep.Summary.Unattested == 0:
 		result.Checks = append(result.Checks, HealthCheck{
-			Name:    "attestation",
-			Status:  CheckPass,
-			Message: fmt.Sprintf("%d of %d COMPLETE requirements carry a valid verifier attestation (%s)", rep.Summary.Attested, total, rep.Mode),
+			Name:   "attestation",
+			Status: CheckPass,
+			Message: attestationHealthMessage(
+				fmt.Sprintf("%d of %d COMPLETE requirements carry a valid verifier attestation (%s)", rep.Summary.Attested, total, rep.Mode),
+				rep,
+			),
 		})
 	case rep.Mode == broker.ModeRequired:
 		result.Checks = append(result.Checks, HealthCheck{
-			Name:       "attestation",
-			Status:     CheckFail,
-			Message:    fmt.Sprintf("%d of %d COMPLETE requirements have no valid verifier attestation (required); they do not count", rep.Summary.Unattested, total),
+			Name:   "attestation",
+			Status: CheckFail,
+			Message: attestationHealthMessage(
+				fmt.Sprintf("%d of %d COMPLETE requirements have no valid verifier attestation (required); they do not count", rep.Summary.Unattested, total),
+				rep,
+			),
 			IsBlocking: true,
 			Details:    rep.Summary.ByReason,
 		})
 	default:
 		result.Checks = append(result.Checks, HealthCheck{
-			Name:    "attestation",
-			Status:  CheckWarn,
-			Message: fmt.Sprintf("%d of %d COMPLETE requirements have no valid verifier attestation (advisory); set verify.attestation: required to enforce", rep.Summary.Unattested, total),
+			Name:   "attestation",
+			Status: CheckWarn,
+			Message: attestationHealthMessage(
+				fmt.Sprintf("%d of %d COMPLETE requirements have no valid verifier attestation (advisory); set verify.attestation: required to enforce", rep.Summary.Unattested, total),
+				rep,
+			),
 			Details: rep.Summary.ByReason,
 		})
 	}
@@ -213,8 +258,8 @@ func runHealthChecksFull(db *database.Database, cfg *config.Config, rep *attesta
 	orphanedErrors := []string{}
 	for _, req := range db.All() {
 		for dep := range req.Dependencies {
-			// Skip cross-repo deps
-			if len(dep) > 0 && dep[0] != '@' && !db.Exists(dep) {
+			// Skip cross-repo deps (@legacy and sync:ALIAS:REQ-ID)
+			if len(dep) > 0 && dep[0] != '@' && !strings.HasPrefix(dep, "sync:") && !db.Exists(dep) {
 				result.Stats.OrphanedDeps++
 				orphanedErrors = append(orphanedErrors,
 					fmt.Sprintf("%s depends on non-existent %s", req.ReqID, dep))
@@ -307,6 +352,10 @@ func runHealthChecksFull(db *database.Database, cfg *config.Config, rep *attesta
 
 	// Check 8: Verifier attestation (REQ-MONO-072i)
 	checkAttestation(rep, result)
+
+	if healthRollup {
+		checkCrossRepoRollup(db, cfg, root, result)
+	}
 
 	// Calculate summary
 	for _, check := range result.Checks {
@@ -538,7 +587,7 @@ func firstIDs(ids []string, n int) string {
 // share of rows whose reference resolves; declared references alone are never
 // presented as coverage (REQ-MONO-072b).
 func checkTestReferences(db *database.Database, root string, result *HealthResult) {
-	sum := refs.Resolver{Root: root, Fallbacks: config.WorkspaceRoots(root)}.Summarize(db)
+	sum := refs.Resolver{Root: root, Fallbacks: config.ResolverFallbacks(root)}.Summarize(db)
 	result.Stats.References = &sum
 
 	counts := fmt.Sprintf("declared %d, resolved %d, planned %d, file_missing %d, function_missing %d, unknown %d",

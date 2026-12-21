@@ -152,6 +152,8 @@ func (p InstallPlan) Apply() error {
 		if err := EnsureRuntimeDirs(paths); err != nil {
 			return err
 		}
+	} else if err := ensureStagedRuntimeDirs(p.Layout.Root, paths); err != nil {
+		return err
 	}
 	raw, err := os.ReadFile(p.Layout.SourceBinary)
 	if err != nil {
@@ -225,7 +227,9 @@ func (p InstallPlan) Apply() error {
 		if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(plist, []byte(body), 0o644)
+		if err := os.WriteFile(plist, []byte(body), 0o644); err != nil {
+			return err
+		}
 	case "windows":
 		dst := paths.WindowsServiceJSON
 		if dst == "" {
@@ -237,16 +241,55 @@ func (p InstallPlan) Apply() error {
 		}
 		contract := fmt.Sprintf("{\"name\":\"rtmx-verify\",\"executable\":%q,\"serviceAccount\":%q,\"startType\":\"automatic\"}\n",
 			paths.VerifyBinary, paths.VerifierAccount)
-		return os.WriteFile(dst, []byte(contract), 0o644)
+		if err := os.WriteFile(dst, []byte(contract), 0o644); err != nil {
+			return err
+		}
 	default:
 		unit := RenderSystemdUnit(paths, p.Layout.Command)
 		dst := resolvePath(p.Layout.Root, paths.SystemdUnit)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(dst, []byte(unit), 0o644)
+		if err := os.WriteFile(dst, []byte(unit), 0o644); err != nil {
+			return err
+		}
 	}
+
+	if err := WriteInstallManifest(p.Layout.Root, paths, p.Layout.Command); err != nil {
+		return fmt.Errorf("broker install: manifest: %w", err)
+	}
+	if err := repairSocketMode(p.Layout.Root, paths); err != nil {
+		return err
+	}
+	return nil
+}
+
+func ensureStagedRuntimeDirs(root string, paths PackagePaths) error {
+	for _, dir := range runtimeDirs(paths) {
+		staged := resolvePath(root, dir)
+		if err := os.MkdirAll(staged, 0o755); err != nil {
+			return fmt.Errorf("broker install: mkdir %s: %w", staged, err)
+		}
+	}
+	return nil
+}
+
+func repairSocketMode(root string, paths PackagePaths) error {
+	if runtime.GOOS == "windows" || paths.SocketPath == "" {
+		return nil
+	}
+	sock := resolvePath(root, paths.SocketPath)
+	if _, err := os.Stat(sock); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	return os.Chmod(sock, 0o666)
 }
 
 // BrokerInstallHint is the user-facing message when the broker is missing.
 const BrokerInstallHint = "sudo rtmx broker install"
+
+// BrokerRepairHint is the 071g remediation when the broker is unhealthy.
+const BrokerRepairHint = "rtmx broker repair"

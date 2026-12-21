@@ -46,8 +46,9 @@ The command runs "go test -json ./..." by default, but you can
 specify a custom test command with --command.
 
 For cross-language verification, use --results to provide a
-language-agnostic RTMX results JSON file produced by any
-test framework integration (Go, Python, Rust, etc.).
+native RTMX results JSON file, JUnit XML, CTRF JSON, or a saved
+go test -json stream (REQ-MONO-080). A results file alone never
+sets COMPLETE (REQ-MONO-069e).
 
 Status update rules:
   - All tests pass → COMPLETE
@@ -61,14 +62,17 @@ Examples:
   rtmx verify --dry-run          # Show what would change
   rtmx verify --command "pytest -v"    # Use custom test command
   rtmx verify --results results.json --update  # Cross-language results
+  rtmx verify --results junit.xml --update     # JUnit XML (REQ-MONO-080a)
+  rtmx verify --results ctrf.json --update     # CTRF JSON (REQ-MONO-080b)
+  rtmx verify --results gotest.json --update   # saved go test -json (REQ-MONO-080c)
   rtmx verify --audit                # Show audit diagnostics for stale refs
   rtmx verify --ac-document doc.json # Opt-in AC matrix (atdd-required-all-v0); does not update CSV
 
 Results file format (--results):
-  A JSON array of result objects. Marker fields may be supplied
-  nested under "marker" (canonical) or flat at the top level. Either
-  a boolean "passed" or a string "status" ("pass"/"fail") is accepted.
-  Unknown fields are rejected.
+  Native RTMX JSON, JUnit XML (req_id property on the case), CTRF
+  (extra.req_id or REQ-* tag), or go test -json NDJSON (REQ-* in
+  test output). Marker fields in native JSON may be nested under
+  "marker" or flat. Unknown fields in native JSON are rejected.
 
   Canonical:
     [{"marker":{"req_id":"REQ-X-1","test_name":"t","test_file":"t.go"},"passed":true}]
@@ -89,10 +93,11 @@ func init() {
 	verifyCmd.Flags().BoolVar(&verifyDryRun, "dry-run", false, "show changes without updating")
 	verifyCmd.Flags().BoolVar(&verifyAllowUnknownRef, "allow-unknown-reference", false, "record COMPLETE for a test reference in a language rtmx cannot check (recorded in the row's notes; never overrides a missing file or function)")
 	verifyCmd.Flags().BoolVar(&verifyAttest, "attest", false, "obtain verifier attestations for newly COMPLETE requirements and back-fill existing COMPLETE rows (may prompt once to enable the broker)")
+	verifyCmd.Flags().BoolVar(&verifyAirgap, "airgap", false, "use only the local broker for attestation; never dial outbound network (REQ-MONO-069i; also RTMX_AIRGAP=1 or verify.airgap)")
 	verifyCmd.Flags().BoolVarP(&verifyVerbose, "verbose", "v", false, "verbose output")
 	verifyCmd.Flags().BoolVar(&verifyForce, "force", false, "override fail threshold for this invocation")
 	verifyCmd.Flags().StringVar(&verifyCommand, "command", "", "custom test command (default: go test -json)")
-	verifyCmd.Flags().StringVar(&verifyResults, "results", "", "RTMX results JSON file (cross-language)")
+	verifyCmd.Flags().StringVar(&verifyResults, "results", "", "results file: RTMX JSON, JUnit XML, CTRF, or go test -json (cross-language)")
 	verifyCmd.Flags().StringVar(&verifyVersion, "version", "", "verify only requirements targeting this version")
 	verifyCmd.Flags().BoolVar(&verifyNoDemote, "no-demote", false, "raise-only: never lower a requirement's status (for partial/sharded result sets)")
 	verifyCmd.Flags().BoolVar(&verifyAudit, "audit", false, "show audit diagnostics for stale or unmatched test references")
@@ -349,7 +354,7 @@ func runVerifyACDocument(cmd *cobra.Command) error {
 			}
 			defer func() { _ = r.Close() }()
 		}
-		parsed, err := results.Parse(r)
+		parsed, _, err := results.ParseAny(r)
 		if err != nil {
 			return fmt.Errorf("failed to parse results: %w", err)
 		}
@@ -393,7 +398,7 @@ func runVerifyFromResults(cmd *cobra.Command, db *database.Database, policy conf
 		defer func() { _ = r.Close() }()
 	}
 
-	parsed, err := results.Parse(r)
+	parsed, format, err := results.ParseAny(r)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse results file: %w", err)
 	}
@@ -415,11 +420,16 @@ func runVerifyFromResults(cmd *cobra.Command, db *database.Database, policy conf
 		return nil, fmt.Errorf("results file failed validation: %d error(s)", len(errs))
 	}
 
-	cmd.Println("Processing RTMX results file...")
+	cmd.Printf("Processing results file (format=%s)...\n", format)
 	cmd.Println()
 
 	if len(parsed) == 0 {
-		return nil, nil
+		return nil, fmt.Errorf("results file has no test cases")
+	}
+	// Empty/all-skipped industry suites fail closed (REQ-MONO-080a / MONO-064e):
+	// skipped rows are non-evidence, so a suite of only skips cannot verify.
+	if allResultsSkipped(parsed) {
+		return nil, fmt.Errorf("results file is all skipped: not verifying evidence (fail closed)")
 	}
 
 	// Group results by requirement
@@ -488,6 +498,18 @@ func runVerifyFromResults(cmd *cobra.Command, db *database.Database, policy conf
 	}
 
 	return vResults, nil
+}
+
+func allResultsSkipped(parsed []results.Result) bool {
+	if len(parsed) == 0 {
+		return false
+	}
+	for _, r := range parsed {
+		if !r.Skipped {
+			return false
+		}
+	}
+	return true
 }
 
 // determineStatusWithPolicy computes a requirement's new status from its test
@@ -1044,7 +1066,7 @@ func runAudit(db *database.Database, verifyResults []VerificationResult) AuditRe
 // with the shared resolver (project-root based, function-aware); planned
 // references on MISSING/NOT_STARTED rows are not reported as stale.
 func runAuditAt(root string, db *database.Database, verifyResults []VerificationResult) AuditResult {
-	resolver := refs.Resolver{Root: root, Fallbacks: config.WorkspaceRoots(root)}
+	resolver := refs.Resolver{Root: root, Fallbacks: config.ResolverFallbacks(root)}
 	// Build set of req IDs that had a test match in this run
 	matched := make(map[string]bool)
 	for _, r := range verifyResults {

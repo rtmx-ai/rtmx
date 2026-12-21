@@ -44,6 +44,11 @@ type Requirement struct {
 	RequirementFile string `csv:"requirement_file" json:"requirement_file"`
 	ExternalID      string `csv:"external_id" json:"external_id"`
 
+	// Hierarchy (REQ-MONO-078d). Optional first-class columns; empty on
+	// databases that have not adopted allocation.
+	ParentID        string `csv:"parent_id" json:"parent_id,omitempty"`
+	AllocationLevel string `csv:"allocation_level" json:"allocation_level,omitempty"`
+
 	// Extensible fields
 	Extra map[string]string `csv:"-" json:"extra,omitempty"`
 }
