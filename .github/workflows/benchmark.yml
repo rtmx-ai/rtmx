@@ -25,6 +25,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        id: app-token
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: rtmx-ai
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
@@ -32,10 +39,21 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Gson 2.11 enforces JDK [11,18). ubuntu-latest is 26.04 and its default
+      # JDK is outside that range, so the Java verify command fails immediately.
+      - name: Set up Java 17
+        if: matrix.language == 'java'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Build rtmx
         run: make build
 
       - name: Run benchmark
+        env:
+          BENCHMARK_CLONE_TOKEN: ${{ steps.app-token.outputs.token }}
         run: make -C benchmarks run LANG=${{ matrix.language }}
 
       - name: Compare to baseline

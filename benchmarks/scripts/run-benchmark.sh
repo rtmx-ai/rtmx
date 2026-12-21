@@ -108,21 +108,47 @@ echo "  Expected markers: ${EXPECTED_MARKERS}"
 rm -rf "$WORKDIR"
 mkdir -p "$WORKDIR"
 echo "  Cloning ${REPO}..."
+CLONE_URL="https://github.com/${REPO}.git"
+if [ -n "${BENCHMARK_CLONE_TOKEN:-}" ]; then
+    # Private exemplars such as rtmx-ai/aegis-cli reject unauthenticated clones.
+    # The token stays out of logs: clone stderr is redacted before printing.
+    CLONE_URL="https://x-access-token:${BENCHMARK_CLONE_TOKEN}@github.com/${REPO}.git"
+fi
+redact_clone_log() {
+    local text="$1"
+    if [ -n "${BENCHMARK_CLONE_TOKEN:-}" ]; then
+        text="${text//${BENCHMARK_CLONE_TOKEN}/***}"
+    fi
+    printf '%s\n' "$text"
+}
 CLONE_OK=0
+CLONE_ERR=""
 for attempt in 1 2 3; do
-    if git clone --depth "${CLONE_DEPTH}" --branch "${REF}" "https://github.com/${REPO}.git" "$WORKDIR" 2>/dev/null || \
-       (git clone --depth "${CLONE_DEPTH}" "https://github.com/${REPO}.git" "$WORKDIR" 2>/dev/null && \
-        git -C "$WORKDIR" checkout "${REF}" 2>/dev/null); then
+    CLONE_ERR=""
+    if CLONE_ERR=$(git clone --depth "${CLONE_DEPTH}" --branch "${REF}" "$CLONE_URL" "$WORKDIR" 2>&1); then
+        CLONE_OK=1
+        break
+    fi
+    rm -rf "$WORKDIR"
+    mkdir -p "$WORKDIR"
+    if CLONE_ERR=$(git clone --depth "${CLONE_DEPTH}" "$CLONE_URL" "$WORKDIR" 2>&1) && \
+       git -C "$WORKDIR" checkout "${REF}" >/dev/null 2>&1; then
         CLONE_OK=1
         break
     fi
     echo "  Clone attempt ${attempt} failed, retrying in $((attempt * 5))s..."
+    if [ -n "$CLONE_ERR" ]; then
+        redact_clone_log "$CLONE_ERR" | sed 's/^/    /'
+    fi
     rm -rf "$WORKDIR"
     mkdir -p "$WORKDIR"
     sleep $((attempt * 5))
 done
 if [ "$CLONE_OK" -eq 0 ]; then
     echo "ERROR: Failed to clone ${REPO} after 3 attempts (network-failure)" >&2
+    if [ -n "$CLONE_ERR" ]; then
+        redact_clone_log "$CLONE_ERR" >&2
+    fi
     exit 2
 fi
 
@@ -164,10 +190,11 @@ TESTS_FAILED=0
 VERIFY_STATUS="skip"
 if [ -n "${VERIFY_COMMAND}" ]; then
     echo "  Running verify command..."
-    if timeout "${TIMEOUT_MINUTES}m" bash -c "cd '$WORKDIR' && $VERIFY_COMMAND" >/dev/null 2>&1; then
+    if timeout "${TIMEOUT_MINUTES}m" bash -c "cd '$WORKDIR' && $VERIFY_COMMAND"; then
         VERIFY_STATUS="pass"
     else
         VERIFY_STATUS="fail"
+        echo "  Verify command failed: ${VERIFY_COMMAND}" >&2
     fi
 fi
 

@@ -1,0 +1,396 @@
+diff --git a/clap_builder/src/builder/arg.rs b/clap_builder/src/builder/arg.rs
+index 318cb37..3d9d54c 100644
+--- a/clap_builder/src/builder/arg.rs
++++ b/clap_builder/src/builder/arg.rs
+@@ -4847,6 +4847,7 @@ mod test {
+     use super::Arg;
+     use super::ArgAction;
+ 
++    // rtmx:req REQ-BENCH-RS-001
+     #[test]
+     fn flag_display_long() {
+         let mut f = Arg::new("flg").long("flag").action(ArgAction::SetTrue);
+@@ -4855,6 +4856,7 @@ mod test {
+         assert_eq!(f.to_string(), "--flag");
+     }
+ 
++    #[req("REQ-BENCH-RS-002")]
+     #[test]
+     fn flag_display_short() {
+         let mut f2 = Arg::new("flg").short('f').action(ArgAction::SetTrue);
+@@ -4865,12 +4867,14 @@ mod test {
+ 
+     #[test]
+     fn flag_display_count() {
++        rtmx::req("REQ-BENCH-RS-003");
+         let mut f2 = Arg::new("flg").long("flag").action(ArgAction::Count);
+         f2._build();
+ 
+         assert_eq!(f2.to_string(), "--flag...");
+     }
+ 
++    // rtmx:req REQ-BENCH-RS-004
+     #[test]
+     fn flag_display_single_alias() {
+         let mut f = Arg::new("flg")
+@@ -4882,6 +4886,7 @@ mod test {
+         assert_eq!(f.to_string(), "--flag");
+     }
+ 
++    #[req("REQ-BENCH-RS-005")]
+     #[test]
+     fn flag_display_multiple_aliases() {
+         let mut f = Arg::new("flg").short('f').action(ArgAction::SetTrue);
+@@ -4898,6 +4903,7 @@ mod test {
+ 
+     #[test]
+     fn flag_display_single_short_alias() {
++        rtmx::req("REQ-BENCH-RS-006");
+         let mut f = Arg::new("flg").short('a').action(ArgAction::SetTrue);
+         f.short_aliases = vec![('b', true)];
+         f._build();
+@@ -4905,6 +4911,7 @@ mod test {
+         assert_eq!(f.to_string(), "-a");
+     }
+ 
++    // rtmx:req REQ-BENCH-RS-007
+     #[test]
+     fn flag_display_multiple_short_aliases() {
+         let mut f = Arg::new("flg").short('a').action(ArgAction::SetTrue);
+@@ -4916,6 +4923,7 @@ mod test {
+ 
+     // Options
+ 
++    #[req("REQ-BENCH-RS-008")]
+     #[test]
+     fn option_display_multiple_occurrences() {
+         let mut o = Arg::new("opt").long("option").action(ArgAction::Append);
+@@ -4926,6 +4934,7 @@ mod test {
+ 
+     #[test]
+     fn option_display_multiple_values() {
++        rtmx::req("REQ-BENCH-RS-009");
+         let mut o = Arg::new("opt")
+             .long("option")
+             .action(ArgAction::Set)
+@@ -4935,6 +4944,7 @@ mod test {
+         assert_eq!(o.to_string(), "--option <opt>...");
+     }
+ 
++    // rtmx:req REQ-BENCH-RS-010
+     #[test]
+     fn option_display_zero_or_more_values() {
+         let mut o = Arg::new("opt")
+@@ -4946,6 +4956,7 @@ mod test {
+         assert_eq!(o.to_string(), "--option [<opt>...]");
+     }
+ 
++    #[req("REQ-BENCH-RS-011")]
+     #[test]
+     fn option_display_one_or_more_values() {
+         let mut o = Arg::new("opt")
+@@ -4959,6 +4970,7 @@ mod test {
+ 
+     #[test]
+     fn option_display_zero_or_more_values_with_value_name() {
++        rtmx::req("REQ-BENCH-RS-012");
+         let mut o = Arg::new("opt")
+             .short('o')
+             .action(ArgAction::Set)
+@@ -4969,6 +4981,7 @@ mod test {
+         assert_eq!(o.to_string(), "-o [<file>...]");
+     }
+ 
++    // rtmx:req REQ-BENCH-RS-013
+     #[test]
+     fn option_display_one_or_more_values_with_value_name() {
+         let mut o = Arg::new("opt")
+@@ -4981,6 +4994,7 @@ mod test {
+         assert_eq!(o.to_string(), "-o <file>...");
+     }
+ 
++    #[req("REQ-BENCH-RS-014")]
+     #[test]
+     fn option_display_optional_value() {
+         let mut o = Arg::new("opt")
+@@ -4994,6 +5008,7 @@ mod test {
+ 
+     #[test]
+     fn option_display_value_names() {
++        rtmx::req("REQ-BENCH-RS-015");
+         let mut o = Arg::new("opt")
+             .short('o')
+             .action(ArgAction::Set)
+@@ -5003,6 +5018,7 @@ mod test {
+         assert_eq!(o.to_string(), "-o <file> <name>");
+     }
+ 
++    // rtmx:req REQ-BENCH-RS-016
+     #[test]
+     fn option_display3() {
+         let mut o = Arg::new("opt")
+diff --git a/clap_lex/tests/testsuite/lexer.rs b/clap_lex/tests/testsuite/lexer.rs
+index 84855f1..0e8d37f 100644
+--- a/clap_lex/tests/testsuite/lexer.rs
++++ b/clap_lex/tests/testsuite/lexer.rs
+@@ -1,3 +1,4 @@
++#[req("REQ-BENCH-RS-017")]
+ #[test]
+ fn insert() {
+     let mut raw = clap_lex::RawArgs::new(["bin", "a", "b", "c"]);
+@@ -22,6 +23,7 @@ fn insert() {
+ 
+ #[test]
+ fn zero_copy_parsing() {
++    rtmx::req("REQ-BENCH-RS-018");
+     use clap_lex::RawArgs;
+     use std::ffi::OsStr;
+     #[derive(Debug, PartialEq)]
+diff --git a/clap_lex/tests/testsuite/parsed.rs b/clap_lex/tests/testsuite/parsed.rs
+index 6bc42ca..ec5eb65 100644
+--- a/clap_lex/tests/testsuite/parsed.rs
++++ b/clap_lex/tests/testsuite/parsed.rs
+@@ -2,6 +2,7 @@ use std::ffi::OsStr;
+ 
+ // Despite our design philosophy being to support completion generation, we aren't considering `-`
+ // the start of a long because there is no valid value to return.
++// rtmx:req REQ-BENCH-RS-019
+ #[test]
+ fn to_long_stdio() {
+     let raw = clap_lex::RawArgs::new(["bin", "-"]);
+@@ -14,6 +15,7 @@ fn to_long_stdio() {
+     assert_eq!(next.to_long(), None);
+ }
+ 
++#[req("REQ-BENCH-RS-020")]
+ #[test]
+ fn to_long_no_escape() {
+     let raw = clap_lex::RawArgs::new(["bin", "--"]);
+@@ -28,6 +30,7 @@ fn to_long_no_escape() {
+ 
+ #[test]
+ fn to_long_no_value() {
++    rtmx::req("REQ-BENCH-RS-021");
+     let raw = clap_lex::RawArgs::new(["bin", "--long"]);
+     let mut cursor = raw.cursor();
+     assert_eq!(raw.next_os(&mut cursor), Some(OsStr::new("bin")));
+@@ -40,6 +43,7 @@ fn to_long_no_value() {
+     assert_eq!(value, None);
+ }
+ 
++// rtmx:req REQ-BENCH-RS-022
+ #[test]
+ fn to_long_with_empty_value() {
+     let raw = clap_lex::RawArgs::new(["bin", "--long="]);
+@@ -54,6 +58,7 @@ fn to_long_with_empty_value() {
+     assert_eq!(value, Some(OsStr::new("")));
+ }
+ 
++#[req("REQ-BENCH-RS-023")]
+ #[test]
+ fn to_long_with_value() {
+     let raw = clap_lex::RawArgs::new(["bin", "--long=hello"]);
+@@ -70,6 +75,7 @@ fn to_long_with_value() {
+ 
+ #[test]
+ fn to_short_stdio() {
++    rtmx::req("REQ-BENCH-RS-024");
+     let raw = clap_lex::RawArgs::new(["bin", "-"]);
+     let mut cursor = raw.cursor();
+     assert_eq!(raw.next_os(&mut cursor), Some(OsStr::new("bin")));
+@@ -80,6 +86,7 @@ fn to_short_stdio() {
+     assert!(next.to_short().is_none());
+ }
+ 
++// rtmx:req REQ-BENCH-RS-025
+ #[test]
+ fn to_short_escape() {
+     let raw = clap_lex::RawArgs::new(["bin", "--"]);
+@@ -92,6 +99,7 @@ fn to_short_escape() {
+     assert!(next.to_short().is_none());
+ }
+ 
++#[req("REQ-BENCH-RS-026")]
+ #[test]
+ fn to_short_long() {
+     let raw = clap_lex::RawArgs::new(["bin", "--long"]);
+@@ -106,6 +114,7 @@ fn to_short_long() {
+ 
+ #[test]
+ fn to_short() {
++    rtmx::req("REQ-BENCH-RS-027");
+     let raw = clap_lex::RawArgs::new(["bin", "-short"]);
+     let mut cursor = raw.cursor();
+     assert_eq!(raw.next_os(&mut cursor), Some(OsStr::new("bin")));
+@@ -118,6 +127,7 @@ fn to_short() {
+     assert_eq!(actual, "short");
+ }
+ 
++// rtmx:req REQ-BENCH-RS-028
+ #[test]
+ fn is_negative_number() {
+     for number in ["-10.0", "-1", "-100", "-3.5", "-1e10", "-1.3e10", "-1E10"] {
+@@ -130,6 +140,7 @@ fn is_negative_number() {
+     }
+ }
+ 
++#[req("REQ-BENCH-RS-029")]
+ #[test]
+ fn is_positive_number() {
+     let raw = clap_lex::RawArgs::new(["bin", "10.0"]);
+@@ -142,6 +153,7 @@ fn is_positive_number() {
+ 
+ #[test]
+ fn is_not_number() {
++    rtmx::req("REQ-BENCH-RS-030");
+     for number in [
+         "--10.0", "-..", "-2..", "-e", "-1e", "-1e10.2", "-.2", "-E", "-1E", "-1E10.2",
+     ] {
+@@ -157,6 +169,7 @@ fn is_not_number() {
+     }
+ }
+ 
++// rtmx:req REQ-BENCH-RS-031
+ #[test]
+ fn is_stdio() {
+     let raw = clap_lex::RawArgs::new(["bin", "-"]);
+@@ -167,6 +180,7 @@ fn is_stdio() {
+     assert!(next.is_stdio());
+ }
+ 
++#[req("REQ-BENCH-RS-032")]
+ #[test]
+ fn is_not_stdio() {
+     let raw = clap_lex::RawArgs::new(["bin", "--"]);
+diff --git a/tests/builder/action.rs b/tests/builder/action.rs
+index e2af19d..5cae89e 100644
+--- a/tests/builder/action.rs
++++ b/tests/builder/action.rs
+@@ -8,6 +8,7 @@ use clap::Command;
+ 
+ #[test]
+ fn set() {
++    rtmx::req("REQ-BENCH-RS-033");
+     let cmd = Command::new("test").arg(Arg::new("mammal").long("mammal").action(ArgAction::Set));
+ 
+     let matches = cmd.clone().try_get_matches_from(["test"]).unwrap();
+@@ -39,6 +40,7 @@ fn set() {
+     assert_eq!(matches.index_of("mammal"), Some(4));
+ }
+ 
++// rtmx:req REQ-BENCH-RS-034
+ #[test]
+ fn append() {
+     let cmd = Command::new("test").arg(Arg::new("mammal").long("mammal").action(ArgAction::Append));
+@@ -78,6 +80,7 @@ fn append() {
+     );
+ }
+ 
++#[req("REQ-BENCH-RS-035")]
+ #[test]
+ fn set_true() {
+     let cmd =
+@@ -114,6 +117,7 @@ fn set_true() {
+ 
+ #[test]
+ fn set_true_with_explicit_default_value() {
++    rtmx::req("REQ-BENCH-RS-036");
+     let cmd = Command::new("test").arg(
+         Arg::new("mammal")
+             .long("mammal")
+@@ -135,6 +139,7 @@ fn set_true_with_explicit_default_value() {
+     assert_eq!(matches.index_of("mammal"), Some(1));
+ }
+ 
++// rtmx:req REQ-BENCH-RS-037
+ #[test]
+ fn set_true_with_default_value_if_present() {
+     let cmd = Command::new("test")
+@@ -162,6 +167,7 @@ fn set_true_with_default_value_if_present() {
+     assert_eq!(matches.get_flag("mammal"), true);
+ }
+ 
++#[req("REQ-BENCH-RS-038")]
+ #[test]
+ fn set_true_with_default_value_if_value() {
+     let cmd = Command::new("test")
+@@ -191,6 +197,7 @@ fn set_true_with_default_value_if_value() {
+ 
+ #[test]
+ fn set_true_with_required_if_eq() {
++    rtmx::req("REQ-BENCH-RS-039");
+     let cmd = Command::new("test")
+         .arg(
+             Arg::new("mammal")
+@@ -219,6 +226,7 @@ fn set_true_with_required_if_eq() {
+     assert_eq!(matches.get_flag("mammal"), true);
+ }
+ 
++// rtmx:req REQ-BENCH-RS-040
+ #[test]
+ #[should_panic = "Argument `mammal`'s action SetTrue is incompatible with `num_args(1..)`"]
+ fn set_true_with_incompatible_num_args() {
+@@ -232,6 +240,7 @@ fn set_true_with_incompatible_num_args() {
+         .build();
+ }
+ 
++#[req("REQ-BENCH-RS-041")]
+ #[test]
+ fn set_false() {
+     let cmd = Command::new("test").arg(
+@@ -271,6 +280,7 @@ fn set_false() {
+ 
+ #[test]
+ fn set_false_with_explicit_default_value() {
++    rtmx::req("REQ-BENCH-RS-042");
+     let cmd = Command::new("test").arg(
+         Arg::new("mammal")
+             .long("mammal")
+@@ -292,6 +302,7 @@ fn set_false_with_explicit_default_value() {
+     assert_eq!(matches.index_of("mammal"), Some(1));
+ }
+ 
++// rtmx:req REQ-BENCH-RS-043
+ #[test]
+ fn set_false_with_default_value_if_present() {
+     let cmd = Command::new("test")
+@@ -319,6 +330,7 @@ fn set_false_with_default_value_if_present() {
+     assert_eq!(matches.get_flag("mammal"), false);
+ }
+ 
++#[req("REQ-BENCH-RS-044")]
+ #[test]
+ fn set_false_with_default_value_if_value() {
+     let cmd = Command::new("test")
+@@ -349,6 +361,7 @@ fn set_false_with_default_value_if_value() {
+ #[test]
+ #[should_panic = "Argument `mammal`'s action SetFalse is incompatible with `num_args(1..)`"]
+ fn set_false_with_incompatible_num_args() {
++    rtmx::req("REQ-BENCH-RS-045");
+     Command::new("test")
+         .arg(
+             Arg::new("mammal")
+@@ -359,6 +372,7 @@ fn set_false_with_incompatible_num_args() {
+         .build();
+ }
+ 
++// rtmx:req REQ-BENCH-RS-046
+ #[test]
+ fn count() {
+     let cmd = Command::new("test").arg(Arg::new("mammal").long("mammal").action(ArgAction::Count));
+@@ -385,6 +399,7 @@ fn count() {
+     assert_eq!(matches.index_of("mammal"), Some(2));
+ }
+ 
++#[req("REQ-BENCH-RS-047")]
+ #[test]
+ fn count_with_explicit_default_value() {
+     let cmd = Command::new("test").arg(
+@@ -410,6 +425,7 @@ fn count_with_explicit_default_value() {
+ 
+ #[test]
+ fn count_with_default_value_if_present() {
++    rtmx::req("REQ-BENCH-RS-048");
+     let cmd = Command::new("test")
+         .arg(
+             Arg::new("mammal")

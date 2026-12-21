@@ -380,6 +380,35 @@ func TestBenchmarkRust(t *testing.T) {
 	benchmarkScannerTest(t, "REQ-BENCH-004", "rust.yaml", 30)
 }
 
+// TestBenchmarkRustExemplarIsPublic locks the Rust benchmark to a public
+// exemplar. rtmx-ai/aegis-cli is private, rtmx-ci-bot cannot read it, and
+// enterprise policy disables deploy keys, so the scheduled rust job failed
+// at clone with "repository not found".
+func TestBenchmarkRustExemplarIsPublic(t *testing.T) {
+	rtmx.Req(t, "REQ-BENCH-004")
+
+	wd, _ := os.Getwd()
+	projectRoot := filepath.Dir(wd)
+	if _, err := os.Stat(filepath.Join(projectRoot, "cmd/rtmx")); err != nil {
+		projectRoot = wd
+	}
+
+	data, err := os.ReadFile(filepath.Join(projectRoot, "benchmarks", "configs", "rust.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := benchmark.ParseConfig(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Exemplar.Repo == "rtmx-ai/aegis-cli" {
+		t.Fatal("rust benchmark exemplar must be publicly cloneable; rtmx-ai/aegis-cli is private")
+	}
+	if cfg.Exemplar.Repo != "clap-rs/clap" {
+		t.Errorf("rust exemplar = %q, want clap-rs/clap", cfg.Exemplar.Repo)
+	}
+}
+
 func TestBenchmarkJavaScript(t *testing.T) {
 	benchmarkScannerTest(t, "REQ-BENCH-005", "javascript.yaml", 20)
 }
@@ -890,6 +919,93 @@ func TestBenchmarkWorkspaceStatus(t *testing.T) {
 			t.Skip("no benchmark target in Makefile yet")
 		}
 	})
+}
+
+// TestBenchmarkJavaUsesSupportedJDK locks the Gson exemplar to a JDK inside
+// its Maven enforcer range. ubuntu-latest moved to 26.04 and the default JDK
+// left [11,18), so `mvn test -pl gson` failed in a few seconds.
+func TestBenchmarkJavaUsesSupportedJDK(t *testing.T) {
+	rtmx.Req(t, "REQ-BENCH-006")
+
+	wd, _ := os.Getwd()
+	projectRoot := filepath.Dir(wd)
+	if _, err := os.Stat(filepath.Join(projectRoot, "cmd/rtmx")); err != nil {
+		projectRoot = wd
+	}
+
+	for _, name := range []string{"benchmark.yml", "benchmark-bless.yml"} {
+		src, err := os.ReadFile(filepath.Join(projectRoot, ".github", "workflows", name))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		doc := string(src)
+		if !strings.Contains(doc, "actions/setup-java@") {
+			t.Errorf("%s must set up Java for the Gson benchmark", name)
+		}
+		if !strings.Contains(doc, "java-version: '17'") && !strings.Contains(doc, `java-version: "17"`) {
+			t.Errorf("%s must pin Java 17; Gson 2.11 enforces JDK [11,18)", name)
+		}
+	}
+}
+
+// TestBenchmarkPrivateExemplarClone requires an authenticated clone path for
+// private exemplars. Unauthenticated clones fail closed and the script used to
+// label that failure network-failure.
+func TestBenchmarkPrivateExemplarClone(t *testing.T) {
+	rtmx.Req(t, "REQ-BENCH-004")
+
+	wd, _ := os.Getwd()
+	projectRoot := filepath.Dir(wd)
+	if _, err := os.Stat(filepath.Join(projectRoot, "cmd/rtmx")); err != nil {
+		projectRoot = wd
+	}
+
+	script, err := os.ReadFile(filepath.Join(projectRoot, "benchmarks", "scripts", "run-benchmark.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(script)
+	if !strings.Contains(src, "BENCHMARK_CLONE_TOKEN") {
+		t.Error("run-benchmark.sh must clone private exemplars with BENCHMARK_CLONE_TOKEN")
+	}
+	if !strings.Contains(src, "x-access-token") {
+		t.Error("run-benchmark.sh must use an x-access-token clone URL when a token is set")
+	}
+
+	for _, name := range []string{"benchmark.yml", "benchmark-bless.yml"} {
+		wf, err := os.ReadFile(filepath.Join(projectRoot, ".github", "workflows", name))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		doc := string(wf)
+		if !strings.Contains(doc, "BENCHMARK_CLONE_TOKEN") {
+			t.Errorf("%s must pass BENCHMARK_CLONE_TOKEN into the benchmark run", name)
+		}
+		if !strings.Contains(doc, "create-github-app-token@") {
+			t.Errorf("%s must mint a GitHub App token that can read the private exemplar", name)
+		}
+	}
+}
+
+// TestBenchmarkVerifyLogsFailure requires verify command output to stay in the
+// job log. Discarding it hid the Gson JDK failure for weeks.
+func TestBenchmarkVerifyLogsFailure(t *testing.T) {
+	rtmx.Req(t, "REQ-BENCH-010")
+
+	wd, _ := os.Getwd()
+	projectRoot := filepath.Dir(wd)
+	if _, err := os.Stat(filepath.Join(projectRoot, "cmd/rtmx")); err != nil {
+		projectRoot = wd
+	}
+
+	script, err := os.ReadFile(filepath.Join(projectRoot, "benchmarks", "scripts", "run-benchmark.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(script)
+	if strings.Contains(src, `$VERIFY_COMMAND" >/dev/null 2>&1`) {
+		t.Error("run-benchmark.sh must not discard verify command output")
+	}
 }
 
 // TestBenchmarkImpactLint validates that benchmark-impacting changes

@@ -1,9 +1,9 @@
 {
   "language": "rust",
   "marker_count": 45,
-  "markers_found": 558,
+  "markers_found": 48,
   "tests_passed": 0,
   "tests_failed": 0,
   "verify_status": "skip",
-  "timestamp": "2026-06-05T00:00:00Z"
+  "timestamp": "2026-12-21T20:20:17Z"
 }
