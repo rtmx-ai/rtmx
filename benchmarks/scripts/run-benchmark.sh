@@ -16,41 +16,70 @@ set -euo pipefail
 # any error so CI logs always contain an actionable diagnostic.
 trap 'echo "ERROR: ${BASH_SOURCE[0]}:${LINENO}: command \"${BASH_COMMAND}\" exited with status $?" >&2' ERR
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+BENCH_DIR="$(dirname "$SCRIPT_DIR")"
+REPO_ROOT="$(dirname "$BENCH_DIR")"
+
+# REQ-BENCH-012: parse configs with the Go yaml.v3 helper, not grep/awk/sed.
+resolve_bench_config() {
+    if [ -x "${REPO_ROOT}/bin/bench-config" ]; then
+        BENCH_CONFIG=("${REPO_ROOT}/bin/bench-config")
+        return
+    fi
+    if command -v go >/dev/null 2>&1 && [ -f "${REPO_ROOT}/go.mod" ]; then
+        BENCH_CONFIG=(go run "${REPO_ROOT}/cmd/bench-config")
+        return
+    fi
+    echo "ERROR: bench-config helper not found at ${REPO_ROOT}/bin/bench-config" >&2
+    echo "  Run 'make build' first." >&2
+    exit 2
+}
+resolve_bench_config
+
+bench_config() {
+    if [ "${BENCH_CONFIG[0]}" = "go" ]; then
+        (cd "$REPO_ROOT" && "${BENCH_CONFIG[@]}" "$@")
+    else
+        "${BENCH_CONFIG[@]}" "$@"
+    fi
+}
+
+if [ "${1:-}" = "--get" ]; then
+    GET_KEY="${2:?Usage: run-benchmark.sh --get <dotted.key> <config.yaml>}"
+    CONFIG="${3:?Usage: run-benchmark.sh --get <dotted.key> <config.yaml>}"
+    CONFIG="$(cd "$(dirname "$CONFIG")" && pwd)/$(basename "$CONFIG")"
+    bench_config get "$CONFIG" "$GET_KEY"
+    exit 0
+fi
+
 CONFIG="${1:?Usage: run-benchmark.sh <config.yaml> <results_dir>}"
 RESULTS_DIR="${2:?Usage: run-benchmark.sh <config.yaml> <results_dir>}"
 
-# Parse config fields using grep/sed (no yq dependency).
-# Returns empty string (not error) when field is absent -- callers use
-# validate_required to catch missing fields with actionable messages.
-get_field() {
-    grep "^${1}:" "$CONFIG" 2>/dev/null | head -1 | sed "s/^${1}:[[:space:]]*//" || true
+# Absolute config path so the helper can run from the module root.
+CONFIG="$(cd "$(dirname "$CONFIG")" && pwd)/$(basename "$CONFIG")"
+
+DUMP="$(bench_config dump "$CONFIG")"
+field_from_dump() {
+    local key="$1"
+    local line
+    while IFS= read -r line; do
+        if [[ "$line" == "${key}="* ]]; then
+            printf '%s\n' "${line#*=}"
+            return
+        fi
+    done <<< "$DUMP"
 }
 
-get_nested_field() {
-    local parent="$1"
-    local child="$2"
-    # The previous awk range /^parent:/,/^[^ ]/ terminated on the parent line
-    # itself because ^[^ ] matches any line starting with a non-space character,
-    # including the parent line. This caused all nested field extraction to
-    # silently return empty strings, breaking every benchmark.
-    # Fix: use an explicit state machine that skips the parent line, collects
-    # indented children, and stops at the next top-level key.
-    awk -v p="$parent" '
-        $0 ~ "^"p":" { found=1; next }
-        found && /^[^ ]/ { exit }
-        found { print }
-    ' "$CONFIG" | grep "^  ${child}:" 2>/dev/null | head -1 | sed "s/^  ${child}:[[:space:]]*//" || true
-}
-
-LANGUAGE=$(get_field "language")
-REPO=$(get_nested_field "exemplar" "repo")
-REF=$(get_nested_field "exemplar" "ref")
-CLONE_DEPTH=$(get_field "clone_depth")
-MARKER_PATCH=$(get_field "marker_patch")
-EXPECTED_MARKERS=$(get_field "expected_markers")
-SCAN_COMMAND=$(get_field "scan_command")
-VERIFY_COMMAND=$(get_field "verify_command")
-TIMEOUT_MINUTES=$(get_field "timeout_minutes")
+LANGUAGE=$(field_from_dump "language")
+REPO=$(field_from_dump "exemplar.repo")
+REF=$(field_from_dump "exemplar.ref")
+CLONE_DEPTH=$(field_from_dump "clone_depth")
+MARKER_PATCH=$(field_from_dump "marker_patch")
+EXPECTED_MARKERS=$(field_from_dump "expected_markers")
+SCAN_COMMAND=$(field_from_dump "scan_command")
+VERIFY_COMMAND=$(field_from_dump "verify_command")
+TIMEOUT_MINUTES=$(field_from_dump "timeout_minutes")
+SETUP_COUNT=$(field_from_dump "setup_count")
 
 CLONE_DEPTH="${CLONE_DEPTH:-1}"
 TIMEOUT_MINUTES="${TIMEOUT_MINUTES:-10}"
@@ -84,8 +113,6 @@ if [ "${3:-}" = "--dry-run" ]; then
 fi
 
 WORKDIR="workdir/${LANGUAGE}"
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-BENCH_DIR="$(dirname "$SCRIPT_DIR")"
 
 # Resolve the rtmx binary. make build puts it at bin/rtmx relative to repo root.
 RTMX_BIN="${BENCH_DIR}/../bin/rtmx"
@@ -158,15 +185,17 @@ if [ -n "${MARKER_PATCH}" ] && [ -f "${BENCH_DIR}/${MARKER_PATCH}" ]; then
     git -C "$WORKDIR" apply "${BENCH_DIR}/${MARKER_PATCH}"
 fi
 
-# Step 3: Run setup commands (if any in config)
-# Setup commands are parsed line by line from the setup_commands block
-SETUP_LINES=$(awk '$0 ~ /^setup_commands:/ { found=1; next } found && /^[^ ]/ { exit } found { print }' "$CONFIG" | grep '^ *- ' | sed 's/^ *- //' || true)
-if [ -n "$SETUP_LINES" ]; then
+# Step 3: Run setup commands parsed by the yaml.v3 helper
+SETUP_COUNT="${SETUP_COUNT:-0}"
+if [ "$SETUP_COUNT" -gt 0 ]; then
     echo "  Running setup commands..."
-    while IFS= read -r cmd; do
+    setup_i=0
+    while [ "$setup_i" -lt "$SETUP_COUNT" ]; do
+        cmd="$(field_from_dump "setup_${setup_i}")"
         echo "    $ ${cmd}"
         (cd "$WORKDIR" && eval "$cmd")
-    done <<< "$SETUP_LINES"
+        setup_i=$((setup_i + 1))
+    done
 fi
 
 # Step 4: Scan for markers

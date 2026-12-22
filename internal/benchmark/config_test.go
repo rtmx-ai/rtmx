@@ -12,19 +12,19 @@ import (
 
 func TestParseBenchmarkConfig(t *testing.T) {
 	tests := []struct {
-		name            string
-		yaml            string
-		wantLanguage    string
-		wantRepo        string
-		wantRef         string
-		wantLicense     string
-		wantDepth       int
-		wantPatch       string
-		wantMarkers     int
-		wantScan        string
-		wantVerify      string
-		wantTimeout     int
-		wantSetupCount  int
+		name           string
+		yaml           string
+		wantLanguage   string
+		wantRepo       string
+		wantRef        string
+		wantLicense    string
+		wantDepth      int
+		wantPatch      string
+		wantMarkers    int
+		wantScan       string
+		wantVerify     string
+		wantTimeout    int
+		wantSetupCount int
 	}{
 		{
 			name: "full config",
@@ -238,10 +238,9 @@ func TestLoadAllBenchmarkConfigs(t *testing.T) {
 	}
 }
 
-// TestShellParserNestedFields verifies that the shell script's YAML parsing
-// approach correctly extracts nested fields like exemplar.repo. This is a
-// regression test for the 2026-04-11..16 outage where the awk range
-// /^parent:/,/^[^ ]/ terminated on the parent line itself.
+// TestShellParserNestedFields verifies that run-benchmark.sh extracts nested
+// exemplar fields through the real YAML parser, not a reimplemented awk range.
+// Regression for the 2026-04-11..16 outage where nested extraction returned empty.
 func TestShellParserNestedFields(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell parser test requires bash")
@@ -250,59 +249,38 @@ func TestShellParserNestedFields(t *testing.T) {
 	scriptPath := filepath.Join(repoRoot, "benchmarks", "scripts", "run-benchmark.sh")
 	configPath := filepath.Join(repoRoot, "benchmarks", "configs", "python.yaml")
 
-	// Extract the get_nested_field function's logic by sourcing the shell function
-	// and calling it. We use the same awk pattern the script uses.
-	// This tests the shell parser, not the Go parser.
-	// Use the fixed awk pattern from run-benchmark.sh: state machine that
-	// skips the parent line, collects indented children, stops at next top-level key.
-	cmd := fmt.Sprintf(
-		`bash -c 'get_nested_field() {
-			local parent="$1"; local child="$2"; local config="$3"
-			awk -v p="$parent" '\''
-				$0 ~ "^"p":" { found=1; next }
-				found && /^[^ ]/ { exit }
-				found { print }
-			'\'' "$config" | grep "^  ${child}:" | head -1 | sed "s/^  ${child}:[[:space:]]*//"
-		}; get_nested_field exemplar repo %s'`, configPath)
-
-	out, err := execCommand(cmd)
+	out, err := runBenchmarkDryRun(t, scriptPath, configPath)
 	if err != nil {
-		t.Fatalf("shell parser failed: %v", err)
+		t.Fatalf("run-benchmark.sh --dry-run failed: %v\n%s", err, out)
 	}
-	out = strings.TrimSpace(out)
-	if out == "" {
-		t.Fatal("shell parser returned empty string for exemplar.repo -- awk range bug not fixed")
+	if !strings.Contains(out, "exemplar.repo:") || !strings.Contains(out, "psf/requests") {
+		t.Fatalf("dry-run did not print exemplar.repo psf/requests:\n%s", out)
 	}
-	if out != "psf/requests" {
-		t.Errorf("shell parser returned %q, want %q", out, "psf/requests")
+	if !strings.Contains(out, "exemplar.ref:") || !strings.Contains(out, "v2.32.3") {
+		t.Fatalf("dry-run did not print exemplar.ref v2.32.3:\n%s", out)
 	}
-
-	// Also verify exemplar.ref is extracted
-	cmd = fmt.Sprintf(
-		`bash -c 'get_nested_field() {
-			local parent="$1"; local child="$2"; local config="$3"
-			awk -v p="$parent" '\''
-				$0 ~ "^"p":" { found=1; next }
-				found && /^[^ ]/ { exit }
-				found { print }
-			'\'' "$config" | grep "^  ${child}:" | head -1 | sed "s/^  ${child}:[[:space:]]*//"
-		}; get_nested_field exemplar ref %s'`, configPath)
-
-	out, err = execCommand(cmd)
-	if err != nil {
-		t.Fatalf("shell parser failed for ref: %v", err)
-	}
-	out = strings.TrimSpace(out)
-	if out == "" {
-		t.Fatal("shell parser returned empty string for exemplar.ref -- this is the awk range bug")
-	}
-
-	_ = scriptPath // referenced for documentation; actual test calls awk directly
 }
 
-// execCommand runs a shell command and returns stdout.
-func execCommand(cmd string) (string, error) {
-	out, err := exec.Command("bash", "-c", cmd).Output()
+func absPath(t *testing.T, path string) string {
+	t.Helper()
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return abs
+}
+
+func runBenchmarkDryRun(t *testing.T, scriptPath, configPath string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("bash", absPath(t, scriptPath), absPath(t, configPath), t.TempDir(), "--dry-run")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func runBenchmarkGet(t *testing.T, scriptPath, configPath, key string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("bash", absPath(t, scriptPath), "--get", key, absPath(t, configPath))
+	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
@@ -370,7 +348,12 @@ scan_command: rtmx from-tests --format json .
 // REQ-BENCH-012: Real YAML parser for benchmark configs.
 func TestYAMLParserRealParser(t *testing.T) {
 	t.Run("nested_three_levels_deep", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("shell parser test requires bash")
+		}
 		// yaml.v3 handles arbitrary nesting; grep/awk fails here
+		dir := t.TempDir()
+		configPath := filepath.Join(dir, "nested.yaml")
 		yamlData := []byte(`
 language: go
 exemplar:
@@ -381,7 +364,9 @@ exemplar:
 expected_markers: 25
 scan_command: rtmx from-tests --format json .
 `)
-		// ParseConfig should not error on deep nesting
+		if err := os.WriteFile(configPath, yamlData, 0o644); err != nil {
+			t.Fatal(err)
+		}
 		cfg, err := ParseConfig(yamlData)
 		if err != nil {
 			t.Fatalf("ParseConfig with deep nesting failed: %v", err)
@@ -391,6 +376,32 @@ scan_command: rtmx from-tests --format json .
 		}
 		if cfg.Exemplar.Repo != "cli/cli" {
 			t.Errorf("Exemplar.Repo = %q, want %q", cfg.Exemplar.Repo, "cli/cli")
+		}
+
+		got, err := LookupFile(configPath, "exemplar.nested.deep_key")
+		if err != nil {
+			t.Fatalf("LookupFile three-level key: %v", err)
+		}
+		if got != "deep_value" {
+			t.Errorf("LookupFile = %q, want %q", got, "deep_value")
+		}
+
+		repoRoot := filepath.Join("..", "..")
+		scriptPath := filepath.Join(repoRoot, "benchmarks", "scripts", "run-benchmark.sh")
+		out, err := runBenchmarkGet(t, scriptPath, configPath, "exemplar.nested.deep_key")
+		if err != nil {
+			t.Fatalf("run-benchmark.sh --get failed: %v\n%s", err, out)
+		}
+		if strings.TrimSpace(out) != "deep_value" {
+			t.Errorf("script --get = %q, want %q", strings.TrimSpace(out), "deep_value")
+		}
+
+		dry, err := runBenchmarkDryRun(t, scriptPath, configPath)
+		if err != nil {
+			t.Fatalf("dry-run of three-level config failed: %v\n%s", err, dry)
+		}
+		if !strings.Contains(dry, "cli/cli") || !strings.Contains(dry, "v2.60.0") {
+			t.Errorf("dry-run lost nested exemplar fields:\n%s", dry)
 		}
 	})
 
@@ -422,8 +433,53 @@ scan_command: rtmx from-tests --format json .
 			}
 			parsed++
 		}
-		if parsed < 7 {
-			t.Errorf("expected at least 7 configs, parsed %d", parsed)
+		if parsed != 23 {
+			t.Errorf("expected 23 configs, parsed %d", parsed)
+		}
+
+		if runtime.GOOS == "windows" {
+			return
+		}
+		scriptPath := filepath.Join(repoRoot, "benchmarks", "scripts", "run-benchmark.sh")
+		script, readErr := os.ReadFile(scriptPath)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		src := string(script)
+		if strings.Contains(src, "get_field()") || strings.Contains(src, "get_nested_field()") {
+			t.Error("run-benchmark.sh still parses config with grep/awk/sed helpers")
+		}
+		if strings.Contains(src, "grep/sed") {
+			t.Error("run-benchmark.sh still documents grep/sed config parsing")
+		}
+
+		for _, e := range entries {
+			if e.IsDir() || filepath.Ext(e.Name()) != ".yaml" {
+				continue
+			}
+			path := filepath.Join(configDir, e.Name())
+			cfg, err := LoadConfig(path)
+			if err != nil {
+				t.Errorf("%s: LoadConfig failed: %v", e.Name(), err)
+				continue
+			}
+			out, err := runBenchmarkDryRun(t, scriptPath, path)
+			if err != nil {
+				t.Errorf("%s: dry-run failed: %v\n%s", e.Name(), err, out)
+				continue
+			}
+			if !strings.Contains(out, cfg.Language) {
+				t.Errorf("%s: dry-run language mismatch, want %q\n%s", e.Name(), cfg.Language, out)
+			}
+			if !strings.Contains(out, cfg.Exemplar.Repo) {
+				t.Errorf("%s: dry-run repo mismatch, want %q\n%s", e.Name(), cfg.Exemplar.Repo, out)
+			}
+			if !strings.Contains(out, cfg.Exemplar.Ref) {
+				t.Errorf("%s: dry-run ref mismatch, want %q\n%s", e.Name(), cfg.Exemplar.Ref, out)
+			}
+			if !strings.Contains(out, fmt.Sprintf("%d", cfg.ExpectedMarkers)) {
+				t.Errorf("%s: dry-run expected_markers mismatch, want %d\n%s", e.Name(), cfg.ExpectedMarkers, out)
+			}
 		}
 	})
 
