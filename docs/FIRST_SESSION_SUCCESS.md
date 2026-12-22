@@ -1,5 +1,9 @@
 # First-session success metric (REQ-MONO-063b)
 
+If MCP tools cannot see the project after install, run `rtmx doctor` before
+retrying `next` and `claim`. The umbrella reports MCP host-config and broker
+health together.
+
 North Star after marketplace / deeplink / emit install:
 
 > **First-session success** = within **30 minutes** of agent plugin (or MCP)
