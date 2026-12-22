@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rtmx-ai/rtmx/internal/database"
 	"github.com/rtmx-ai/rtmx/pkg/rtmx"
@@ -84,6 +86,47 @@ func TestAuditRefsExitsNonZeroWhenCompleteRowIsStale(t *testing.T) {
 		if !strings.Contains(out, id) {
 			t.Errorf("output lacks %s:\n%s", id, out)
 		}
+	}
+}
+
+func TestAuditRefsThousandRowsFinishUnderOneSecondOffline(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-072f")
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "rtmx.yaml"), []byte("rtmx:\n  database: .rtmx/database.csv\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".rtmx"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ok_test.go"), []byte("package a\nfunc TestOK(t *testing.T) {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	db := database.NewDatabase()
+	for i := 0; i < 1000; i++ {
+		if err := db.Add(&database.Requirement{
+			ReqID: fmt.Sprintf("REQ-%04d", i), Category: "C", RequirementText: "row",
+			Status: database.StatusComplete, Priority: database.PriorityHigh, Phase: 1,
+			TestModule: "ok_test.go", TestFunction: "TestOK",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Save(filepath.Join(dir, ".rtmx", "database.csv")); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+	t.Setenv("NO_PROXY", "")
+	start := time.Now()
+	out, err := runAudit2(t, dir, "")
+	elapsed := time.Since(start)
+	if exitCode(err) != 0 {
+		t.Fatalf("exit = %d (%v)\n%s", exitCode(err), err, out)
+	}
+	if elapsed >= time.Second {
+		t.Fatalf("audit refs on 1000 rows took %s, want under 1s", elapsed)
 	}
 }
 
