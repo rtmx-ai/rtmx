@@ -276,6 +276,17 @@ print(config.adapters.github.enabled)
 print(config.to_dict())
 ```
 
+## Attestation mode
+
+`verify.attestation` accepts `advisory` or `required`. The current default
+is `advisory`: `rtmx status` and `rtmx health` report how many COMPLETE
+rows lack a valid attestation.
+
+The next major release will default `verify.attestation` to `required`.
+Until that release, keep using advisory mode unless the project sets
+`required` explicitly. After the flip, set `verify.attestation: advisory`
+to restore the 2.1 behavior.
+
 ## See Also
 
 - [Schema Documentation](schema.md) - RTM database schema
