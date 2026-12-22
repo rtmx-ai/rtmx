@@ -93,3 +93,15 @@ rtmx broker status
 Both commands exit 0 on a healthy machine. Package upgrade hooks and the
 first `rtmx verify` against an unhealthy broker invoke the same repair
 path (REQ-MONO-071i).
+
+## Umbrella doctor JSON (REQ-MONO-071l)
+
+`rtmx doctor --json` prints one object with stable keys:
+
+| Key | Meaning |
+|-----|---------|
+| `status` | `ok` when every section is healthy; otherwise `defects` |
+| `mcp` | The same object `rtmx doctor mcp --json` prints (`status`, `findings`, `scanned`, `skipped`) |
+| `broker` | `status` (`healthy`, `degraded`, or `broken`) and `findings` (`code`, `message`, `remedy`) |
+
+The command exits non-zero when `status` is `defects`.

@@ -29,10 +29,15 @@ func newDoctorCmd() *cobra.Command {
 		Short: "Diagnose RTMX host state (MCP configs and broker install)",
 		Long: `Read-only diagnosis of machine-global RTMX state.
 
+  rtmx doctor                  aggregate MCP and broker checks
   rtmx doctor mcp              scan Cursor, Claude, and Codex MCP configs
   rtmx doctor mcp --json       machine-readable findings
   rtmx doctor mcp --fix --yes  remove unlabeled absolute cwd pins after backup`,
+		RunE: runDoctor,
 	}
+	cmd.Flags().BoolVar(&doctorJSON, "json", false, "output as JSON")
+	cmd.Flags().BoolVar(&doctorFix, "fix", false, "repair MCP configs and delegate broker repair")
+	cmd.Flags().BoolVar(&doctorYes, "yes", false, "apply --fix without prompting")
 	mcp := &cobra.Command{
 		Use:   "mcp",
 		Short: "Scan host MCP configs for sticky cwd pins and wrong-project risk",
