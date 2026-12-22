@@ -13,6 +13,7 @@ all: build
 ## build: Build the binary
 build:
 	go build $(LDFLAGS) -o bin/$(BINARY_NAME) ./cmd/rtmx
+	go build -o bin/bench-config ./cmd/bench-config
 
 ## dev: Build with race detector for development
 dev:

@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- Benchmark config parsing in `run-benchmark.sh` uses the Go `yaml.v3`
+  helper `bench-config` instead of grep/awk/sed. Nested keys, including
+  three levels, and all 23 language configs match the Go parser
+  (REQ-BENCH-012).
 - The next major release will default `verify.attestation` to `required`.
   This minor release keeps the default `advisory` so `rtmx status` and
   `rtmx health` continue to report the unattested COMPLETE count. Projects
