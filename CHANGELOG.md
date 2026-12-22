@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- The next major release will default `verify.attestation` to `required`.
+  This minor release keeps the default `advisory` so `rtmx status` and
+  `rtmx health` continue to report the unattested COMPLETE count. Projects
+  that need the current behavior after the major release can set
+  `verify.attestation: advisory` explicitly (REQ-MONO-072j).
+
 ### Added
 
 - MCP `health` returns additive `project_root`, `db_path`, and `binding_source`
