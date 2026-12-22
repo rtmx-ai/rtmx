@@ -30,3 +30,6 @@ rtmx audit refs
 
 `rtmx init` and `rtmx bootstrap agents` print this command as a pre-commit or
 CI step.
+
+Repair stale references with the migration steps in
+[REFERENCE_MIGRATION.md](REFERENCE_MIGRATION.md).
