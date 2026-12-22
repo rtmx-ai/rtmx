@@ -61,6 +61,9 @@ func runBootstrapAgents(cmd *cobra.Command, args []string) error {
 	cmd.Println("Goal: agent can call MCP next + claim within minutes")
 	cmd.Println("(see docs/FIRST_SESSION_SUCCESS.md).")
 	cmd.Println()
+	cmd.Println("CI / pre-commit:")
+	cmd.Println("  rtmx audit refs")
+	cmd.Println()
 
 	printBootstrapAgentsPATH(cmd)
 	cmd.Println()

@@ -200,6 +200,9 @@ func printInitNextSteps(cmd *cobra.Command, rtmCSV, requirementsDir string) {
 	cmd.Println("  claude plugin marketplace add rtmx-ai/rtmx && claude plugin install rtmx@rtmx")
 	cmd.Println("  rtmx plugin emit --agents cursor,codex   # air-gapped / no marketplace")
 	cmd.Println("  Requires rtmx on PATH (brew install rtmx-ai/tap/rtmx). See CONTRIBUTING.md.")
+	cmd.Println()
+	cmd.Println("CI / pre-commit:")
+	cmd.Println("  rtmx audit refs")
 }
 
 const deliveryRuleBody = `RTMX delivery rule:
