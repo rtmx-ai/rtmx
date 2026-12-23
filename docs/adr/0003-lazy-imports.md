@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Superseded
+
+This Python-era ADR recorded lazy Python imports for CLI startup. The current RTMX CLI is a Go binary; Python import patterns are not current product design.
 
 ## Context
 
