@@ -1,10 +1,10 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code when working with the RTMX Go CLI codebase.
+This file provides guidance to Claude Code when working with the RTMX CLI codebase.
 
 ## Overview
 
-This is the Go implementation of the RTMX CLI, providing a single static binary for requirements traceability management. It is a port of the Python CLI (`rtmx-ai/rtmx`).
+This is the RTMX CLI: a single static Go binary for requirements traceability management. The Go implementation is the product.
 
 ## Quick Commands
 
@@ -15,7 +15,6 @@ make lint         # Run linter (golangci-lint v2 required)
 make hooks        # Install pre-commit hooks
 make dev          # Build with race detector
 make build-all    # Build for all platforms
-make parity       # Run parity tests against Python CLI
 ```
 
 ## Local CI Parity
@@ -56,7 +55,7 @@ rtmx/
 2. **Viper for config** - YAML/JSON/ENV config management
 3. **No CGO** - Pure Go for static binary distribution
 4. **Internal packages** - Implementation details not exported
-5. **Golden file tests** - Ensure output parity with Python CLI
+5. **Golden file tests** - Lock CLI output snapshots
 6. **Bubble Tea for TUI** - charmbracelet/bubbletea Model-View-Update architecture
 7. **htmx + Alpine.js for GUI** - Server-rendered HTML-over-the-wire, no Node.js
 8. **embed.FS for web assets** - Single binary deployment, zero external dependencies
@@ -111,19 +110,15 @@ instead of model tests, or introducing Node.js tooling into the GUI).
 3. Create test file `internal/cmd/<command>_test.go`
 4. Add golden files to `testdata/` if needed
 
-### Testing Parity
+### Testing
 
-Every command must produce identical output to the Python CLI:
+Run the Go test suite:
 
 ```bash
-# Run parity tests
-make parity
-
-# Manual comparison
-python -m rtmx status > /tmp/py.out
-./bin/rtmx status > /tmp/go.out
-diff /tmp/py.out /tmp/go.out
+make test
 ```
+
+Golden files lock CLI output snapshots. Update them with `go test -update` when an intentional output change lands.
 
 ### Build & Release
 
@@ -250,11 +245,11 @@ Tags that fail the gate are rejected.
 
 ## Compatibility Requirements
 
-- **Config files**: Must read rtmx.yaml/.rtmx/config.yaml identically to Python
-- **CSV format**: Must read/write rtm_database.csv identically to Python
-- **Output format**: Tables, colors, progress bars must match Python
-- **Exit codes**: Must match Python exit codes
-- **JSON output**: Must match Python JSON schema exactly
+- **Config files**: Must read `rtmx.yaml` and `.rtmx/config.yaml`
+- **CSV format**: Must read and write `rtm_database.csv` and `.rtmx/database.csv`
+- **Output format**: Tables, colors, and progress bars follow the documented CLI contract
+- **Exit codes**: Commands keep the documented exit codes
+- **JSON output**: `--json` output follows the documented JSON schema
 
 ## Common Patterns
 
