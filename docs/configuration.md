@@ -39,7 +39,7 @@ rtmx:
   schema: core
 
   # ==========================================================================
-  # Pytest Integration
+  # Pytest Integration (one language; other suites use their own markers)
   # ==========================================================================
 
   pytest:
@@ -138,6 +138,11 @@ rtmx:
 | `schema` | string | `core` | Schema type (`core` or `phoenix`) |
 
 ### Pytest Settings
+
+These keys configure the pytest marker plugin. Pytest is one supported
+user test language. Other languages link tests with their own markers;
+see [LIFECYCLE.md](LIFECYCLE.md) and `rtmx from-tests`. The RTMX runtime
+is the Go binary, not a Python package.
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
@@ -261,19 +266,30 @@ All other settings use sensible defaults.
 
 ## Programmatic Access
 
-```python
-from rtmx import RTMXConfig, load_config
+Load `rtmx.yaml` with the Go config package used by the CLI.
 
-# Load configuration
-config = load_config()  # Auto-discover rtmx.yaml
+```go
+cfg, err := config.LoadFromDir(".")
+if err != nil {
+    return err
+}
 
-# Or specify path
-config = load_config("/path/to/rtmx.yaml")
+fmt.Println(cfg.RTMX.Database)
+fmt.Println(cfg.RTMX.Adapters.GitHub.Enabled)
 
-# Access settings
-print(config.database)
-print(config.adapters.github.enabled)
-print(config.to_dict())
+cfg, err = config.Load("/path/to/rtmx.yaml")
+if err != nil {
+    return err
+}
+```
+
+`config.LoadFromDir` discovers `rtmx.yaml` from the given directory.
+`config.Load` reads an explicit file path. The same values are available
+from the CLI:
+
+```bash
+rtmx config
+rtmx config --format json
 ```
 
 ## Attestation mode
