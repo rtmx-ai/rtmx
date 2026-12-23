@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"os"
@@ -95,6 +96,64 @@ func TestBrokerCIAttestProducesSameShapeAsLocalBroker(t *testing.T) {
 	}
 	if local.Attestation.Command != ciRec.Command {
 		t.Fatalf("command mismatch local=%q ci=%q", local.Attestation.Command, ciRec.Command)
+	}
+}
+
+func TestLoadCIPrivateKeyKeepsBinaryWhitespaceBytes(t *testing.T) {
+	rtmx.Req(t, "REQ-MONO-069h") // CI signing key load must not trim raw key bytes
+
+	priv := make([]byte, ed25519.PrivateKeySize)
+	for i := range priv {
+		priv[i] = byte(i + 1)
+	}
+	priv[0] = ' '
+	priv[len(priv)-1] = '\n'
+
+	path := filepath.Join(t.TempDir(), "ci.key")
+	if err := os.WriteFile(path, priv, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadCIPrivateKey(path)
+	if err != nil {
+		t.Fatalf("load 64-byte key with whitespace bytes: %v", err)
+	}
+	if !bytes.Equal(got, priv) {
+		t.Fatalf("loaded key mutated: got %d bytes", len(got))
+	}
+
+	seed := make([]byte, ed25519.SeedSize)
+	for i := range seed {
+		seed[i] = byte(i + 3)
+	}
+	seed[len(seed)-1] = '\t'
+	seedPath := filepath.Join(t.TempDir(), "seed.key")
+	if err := os.WriteFile(seedPath, seed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gotSeed, err := loadCIPrivateKey(seedPath)
+	if err != nil {
+		t.Fatalf("load 32-byte seed with trailing tab: %v", err)
+	}
+	if len(gotSeed) != ed25519.PrivateKeySize {
+		t.Fatalf("seed expand length %d", len(gotSeed))
+	}
+
+	plain := make([]byte, ed25519.PrivateKeySize)
+	for i := range plain {
+		plain[i] = byte(i + 7)
+	}
+	plain[len(plain)-1] = 0x7f
+	withNewline := append(append([]byte{}, plain...), '\n')
+	nlPath := filepath.Join(t.TempDir(), "ci-nl.key")
+	if err := os.WriteFile(nlPath, withNewline, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gotNL, err := loadCIPrivateKey(nlPath)
+	if err != nil {
+		t.Fatalf("load 64-byte key plus trailing newline file: %v", err)
+	}
+	if !bytes.Equal(gotNL, plain) {
+		t.Fatalf("newline-terminated key file mutated: got %d bytes", len(gotNL))
 	}
 }
 

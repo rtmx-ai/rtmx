@@ -56,16 +56,16 @@ Headings use a hierarchy of sizes and colors:
 Inline code uses a `monospace font` with a subtle background.
 
 #code-block(
-  ```python
-  from rtmx import RTMDatabase
+  ```go
+  db, err := database.Load("docs/rtm_database.csv")
+  if err != nil {
+      return err
+  }
 
-  # Load the requirements database
-  db = RTMDatabase.load("docs/rtm_database.csv")
-
-  # Check completion status
-  print(f"Complete: {db.complete_count}/{db.total_count}")
+  // Check completion status
+  fmt.Printf("Complete: %d/%d\n", len(db.Complete()), db.Len())
   ```,
-  language: "python",
+  language: "go",
   caption: "Loading and checking RTM database"
 )
 
