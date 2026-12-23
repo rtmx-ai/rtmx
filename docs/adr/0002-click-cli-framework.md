@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Superseded
+
+This Python-era ADR recorded Click as the CLI framework. The current RTMX CLI is a Go binary that uses Cobra.
 
 ## Context
 
