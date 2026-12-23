@@ -273,5 +273,6 @@ See [docs/MIGRATION.md](docs/MIGRATION.md) for full migration steps.
 
 - Discussions: [github.com/rtmx-ai/rtmx/discussions](https://github.com/rtmx-ai/rtmx/discussions)
 - Documentation: [rtmx.ai](https://rtmx.ai)
+- Go API: [docs/api/README.md](docs/api/README.md)
 - Issues: [github.com/rtmx-ai/rtmx/issues](https://github.com/rtmx-ai/rtmx/issues)
 - Email: dev@rtmx.ai
