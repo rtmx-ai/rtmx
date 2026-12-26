@@ -1,8 +1,10 @@
-# RTMX Go Port - Parity Audit Report
+# Historical: 2026-02-11 Go-port parity audit
+
+This document is a historical 2026-02-11 Go-port parity audit against the retired Python CLI. It is not current product status. The RTMX product is the Go CLI.
 
 **Date:** 2026-02-11
 **Auditor:** Claude Opus 4.5
-**Status:** 37.0% Complete (20/54 requirements)
+**Status:** 37.0% Complete (20/54 requirements) at the time of this historical audit
 
 ## Executive Summary
 

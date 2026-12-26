@@ -39,12 +39,23 @@ func TestValidatePackNoCwdFailsOnAbsoluteCwd(t *testing.T) {
 
 func TestPluginPackWorkflowFailsOnAbsoluteCwd(t *testing.T) {
 	rtmx.Req(t, "REQ-MONO-071c")
-	paths := []string{
+	// The source gate is the monorepo Plugin pack job. Published rtmx
+	// no longer ships its own plugin-pack workflow.
+	candidates := []string{
 		filepath.Join("..", "..", ".github", "workflows", "plugin-pack.yml"),
+		filepath.Join("..", "..", "..", ".github", "workflows", "plugin-pack.yml"),
 	}
-	mono := filepath.Join("..", "..", "..", ".github", "workflows", "plugin-pack.yml")
-	if _, err := os.Stat(mono); err == nil {
-		paths = append(paths, mono)
+	var paths []string
+	for _, path := range candidates {
+		if _, err := os.Stat(path); err == nil {
+			paths = append(paths, path)
+		}
+	}
+	if len(paths) == 0 {
+		if err := ValidatePackNoCwd(filepath.Join("..", "..")); err != nil {
+			t.Fatal(err)
+		}
+		return
 	}
 	for _, path := range paths {
 		data, err := os.ReadFile(path)

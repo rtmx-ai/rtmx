@@ -42,9 +42,12 @@ rtmx verify --update
 ```
 
 The `verify` command:
-1. Runs all tests with `@pytest.mark.req()` markers
+1. Runs tests linked to requirements with language markers
 2. Maps test outcomes to requirements
 3. Updates status based on pass/fail results
+
+Pytest is one supported user test language. Other languages use their
+own markers; `rtmx from-tests` scans the language matrix.
 
 | Test Result | Status Transition |
 |-------------|-------------------|
@@ -81,7 +84,9 @@ rtmx verify --update
 
 ### Pattern: Test-Linked Requirements
 
-**Every requirement should have at least one test with `@pytest.mark.req()`.**
+**Every requirement should have at least one test linked with a language marker.**
+
+Pytest remains one example:
 
 ```python
 @pytest.mark.req("REQ-AUTH-001")
@@ -94,6 +99,15 @@ def test_user_can_login():
     result = login(user.email, user.password)
     assert result.success
     assert result.session_token is not None
+```
+
+Go tests use `rtmx.Req`:
+
+```go
+func TestUserCanLogin(t *testing.T) {
+    rtmx.Req(t, "REQ-AUTH-001")
+    // Verify REQ-AUTH-001: User can log in.
+}
 ```
 
 **Sync test metadata to RTM**:
@@ -254,14 +268,12 @@ When implementing requirements:
 
 **Agents claiming completion without verification.**
 
-```python
-# WRONG: Agent edits CSV directly
-db = RTMDatabase.load("docs/rtm_database.csv")
-db.update("REQ-AUTH-001", status=Status.COMPLETE)  # Opinion-based
-db.save()
+```bash
+# WRONG: Agent edits CSV directly and claims COMPLETE
+# Opinion-based status is not evidence
 
 # RIGHT: Agent runs verification
-subprocess.run(["rtmx", "verify", "--update"])  # Evidence-based
+rtmx verify --update  # Evidence-based
 ```
 
 **Why it's harmful**: Agent opinions about completion are unreliable. Tests may not exist, may fail, or may not cover the requirement. Only `rtmx verify` provides evidence-based status.
@@ -326,7 +338,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install RTMX
-        run: pip install rtmx
+        run: curl -fsSL https://rtmx.ai/install.sh | sh
       - name: Verify Requirements
         run: rtmx verify --update
       - name: Check for Regressions
@@ -379,7 +391,7 @@ This surfaces:
 
 Before claiming a requirement is complete:
 
-- [ ] Test exists with `@pytest.mark.req("REQ-XXX")`
+- [ ] Test exists with a requirement marker
 - [ ] Test passes locally
 - [ ] `rtmx verify --update` shows COMPLETE
 - [ ] CI pipeline passes
@@ -392,7 +404,7 @@ Before claiming a requirement is complete:
 | Do This (Pattern) | Not This (Anti-Pattern) |
 |-------------------|-------------------------|
 | `rtmx verify --update` | Manual status edits |
-| `@pytest.mark.req()` on all tests | Orphan tests |
+| Requirement markers on all tests | Orphan tests |
 | Spec-first development | Code-first, spec-never |
 | Phase gates in CI | Phase as suggestion |
 | Agent implements, RTMX verifies | Agent claims completion |

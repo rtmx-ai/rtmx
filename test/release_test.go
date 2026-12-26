@@ -359,7 +359,8 @@ func TestV1Release(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failed to read README.md: %v", err)
 		}
-		if !strings.Contains(string(content), "coveralls") && !strings.Contains(string(content), "coverage") {
+		readme := string(content)
+		if !strings.Contains(readme, "codecov.io") && !strings.Contains(strings.ToLower(readme), "coverage") {
 			t.Error("README.md missing coverage badge")
 		}
 	})

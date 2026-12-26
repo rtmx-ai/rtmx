@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Historical
+
+This Python-era ADR recorded pytest markers as the product traceability mechanism. Pytest remains a supported user test language. Current product design is the Go CLI and language-neutral requirement markers.
 
 ## Context
 

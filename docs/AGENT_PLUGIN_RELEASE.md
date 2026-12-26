@@ -25,7 +25,7 @@ When cutting a CLI minor (or MCP-breaking major):
 8b. [ ] Bump `server.json` version (and npm package row if needed); follow
     [MCP_REGISTRY.md](./MCP_REGISTRY.md) for `mcp-publisher publish` (063c).
 9. [ ] Run post-release marketplace smoke: `bash scripts/marketplace_smoke.sh`
-   (also on `workflow_dispatch` of `.github/workflows/plugin-pack.yml`).
+   (also on `workflow_dispatch` of the monorepo Plugin pack workflow).
    Optional remote checks (unset = offline CI):
    - `RTMX_MARKETPLACE_URL=<raw marketplace.json URL>`
    - `RTMX_DIRECTORY_URL=https://cursor.directory/plugins/rtmx` (REQ-MONO-063j)

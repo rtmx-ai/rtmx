@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Historical
+
+This Python-era ADR recorded a Python BaseAdapter, RTMXConfig, and RTMDatabase design. Current product design is the Go CLI and Go adapters.
 
 ## Context
 

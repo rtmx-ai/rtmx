@@ -146,12 +146,21 @@ func loadCIPrivateKey(path string) (ed25519.PrivateKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ci-attest: read key: %w", err)
 	}
-	raw = bytes.TrimSpace(raw)
 	switch len(raw) {
 	case ed25519.PrivateKeySize:
 		return ed25519.PrivateKey(raw), nil
 	case ed25519.SeedSize:
 		return ed25519.NewKeyFromSeed(raw), nil
+	}
+	// Allow a trailing newline on an otherwise raw key file. Do not trim a
+	// 32-byte seed or 64-byte private key: those bytes may themselves be
+	// whitespace and are part of the key material.
+	trimmed := bytes.TrimSpace(raw)
+	switch len(trimmed) {
+	case ed25519.PrivateKeySize:
+		return ed25519.PrivateKey(trimmed), nil
+	case ed25519.SeedSize:
+		return ed25519.NewKeyFromSeed(trimmed), nil
 	default:
 		return nil, fmt.Errorf("ci-attest: key %s: want %d-byte seed or %d-byte private key, got %d bytes", path, ed25519.SeedSize, ed25519.PrivateKeySize, len(raw))
 	}

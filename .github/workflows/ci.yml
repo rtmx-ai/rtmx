@@ -16,6 +16,7 @@ jobs:
   test:
     name: Test
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
@@ -61,16 +62,10 @@ jobs:
           fi
           echo "Coverage ${COVERAGE}% meets 70% threshold"
 
-      - name: Upload coverage to Coveralls
-        if: matrix.os == 'ubuntu-latest'
-        uses: coverallsapp/github-action@v2
-        with:
-          file: ./coverage.out
-          format: golang
-
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -89,6 +84,7 @@ jobs:
   security:
     name: Security
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -107,6 +103,7 @@ jobs:
   codeql:
     name: CodeQL
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       security-events: write
     steps:
@@ -123,6 +120,7 @@ jobs:
   marker-compliance:
     name: Marker Compliance
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -149,64 +147,11 @@ jobs:
           fi
           echo "Marker compliance: ${PCT}% (threshold: 80%)"
 
-  verify-requirements:
-    name: Verify Requirements
-    needs: [test, lint]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/create-github-app-token@v1
-        id: app-token
-        with:
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-        continue-on-error: true
-
-      - uses: actions/checkout@v7.0.1
-        with:
-          token: ${{ steps.app-token.outputs.token || github.token }}
-
-      - name: Set up Go
-        uses: actions/setup-go@v6.5.0
-        with:
-          go-version: '1.26.12'
-
-      - name: Build
-        run: go build -o rtmx ./cmd/rtmx
-
-      - name: Verify requirements
-        run: ./rtmx verify --update --verbose
-
-      - name: Show status
-        run: ./rtmx status
-
-      - name: Commit RTM updates
-        continue-on-error: true  # push may fail if branch protection requires signed commits
-        run: |
-          # Safety check: verify only database.csv was modified (REQ-SEC-010)
-          CHANGED=$(git diff --name-only)
-          if [ -z "$CHANGED" ]; then
-            echo "No changes to commit"
-            exit 0
-          fi
-          UNEXPECTED=$(echo "$CHANGED" | grep -v -F -x -e '.rtmx/database.csv' -e '.rtmx/verify.meta' || true)
-          if [ -n "$UNEXPECTED" ]; then
-            echo "::error::Unexpected files modified by verify: $UNEXPECTED"
-            echo "Only .rtmx/database.csv and .rtmx/verify.meta should change. Refusing to commit."
-            exit 1
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .rtmx/database.csv .rtmx/verify.meta
-          git commit -m "ci: Auto-update RTM status from test results"
-          git push
-
   smoke-test:
     name: Smoke Test
     needs: [test, lint]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -266,6 +211,7 @@ jobs:
     name: Cross-Language E2E
     needs: [test]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -313,6 +259,7 @@ jobs:
     needs: [test, lint]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -352,6 +299,7 @@ jobs:
   install-script-test:
     name: Install Script Test
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -367,6 +315,7 @@ jobs:
   build-matrix:
     name: Build Matrix
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       matrix:
         goos: [linux, darwin, windows]
@@ -392,36 +341,3 @@ jobs:
         with:
           name: rtmx-${{ matrix.goos }}-${{ matrix.goarch }}
           path: rtmx-${{ matrix.goos }}-${{ matrix.goarch }}*
-
-  screenshots:
-    name: Screenshots
-    needs: [test, lint]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-
-      - name: Set up Go
-        uses: actions/setup-go@v6.5.0
-        with:
-          go-version: '1.26.12'
-
-      - name: Build binary
-        run: go build -o rtmx ./cmd/rtmx
-
-      - name: Generate terminal screenshots
-        run: |
-          mkdir -p docs/screenshots
-          ./rtmx status > docs/screenshots/status.txt 2>&1 || true
-          ./rtmx backlog > docs/screenshots/backlog.txt 2>&1 || true
-          ./rtmx health > docs/screenshots/health.txt 2>&1 || true
-          ./rtmx deps > docs/screenshots/deps.txt 2>&1 || true
-          ./rtmx markers > docs/screenshots/markers.txt 2>&1 || true
-          echo "Generated screenshots:"
-          ls -la docs/screenshots/
-
-      - name: Upload screenshots
-        uses: actions/upload-artifact@v5
-        with:
-          name: terminal-screenshots
-          path: docs/screenshots/

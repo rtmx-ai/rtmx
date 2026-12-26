@@ -17,7 +17,7 @@ The core schema provides all essential fields for basic requirements traceabilit
 | 3 | `subcategory` | string | No | Detailed classification (ALGORITHM, ACCURACY, UNIT, etc.) |
 | 4 | `requirement_text` | string | Yes | Human-readable requirement description |
 | 5 | `target_value` | string | No | Quantitative acceptance criteria |
-| 6 | `test_module` | string | No | Python test file path (e.g., tests/test_signal.py) |
+| 6 | `test_module` | string | No | Test file path (e.g., tests/signal_test.go) |
 | 7 | `test_function` | string | No | Test function name (e.g., test_range_processing) |
 | 8 | `validation_method` | string | No | Testing approach (Unit Test, Integration Test, etc.) |
 | 9 | `status` | enum | Yes | COMPLETE, PARTIAL, MISSING, or NOT_STARTED |
@@ -160,14 +160,15 @@ rtmx:
 
 ## Custom Extensions
 
-The schema is extensible. Additional columns beyond the defined schema are preserved in the `extra` field when loading requirements:
+The schema is extensible. Additional columns beyond the defined schema are preserved in the `Extra` field when loading requirements:
 
-```python
-from rtmx import RTMDatabase
-
-db = RTMDatabase.load("docs/rtm_database.csv")
-req = db.get("REQ-SW-001")
-custom_value = req.extra.get("custom_column")
+```go
+db, err := database.Load("docs/rtm_database.csv")
+if err != nil {
+    return err
+}
+req := db.Get("REQ-SW-001")
+customValue := req.Extra["custom_column"]
 ```
 
 ## Validation
@@ -191,20 +192,15 @@ Validation checks include:
 
 ## API Reference
 
-```python
-from rtmx.schema import CORE_SCHEMA, PHOENIX_SCHEMA, Schema, Column
+```go
+for _, col := range schema.CoreSchema.Columns {
+    fmt.Printf("%s: %s (required=%v)\n", col.Name, col.Type, col.Required)
+}
 
-# Get column definitions
-for col in CORE_SCHEMA.columns:
-    print(f"{col.name}: {col.type} (required={col.required})")
-
-# Extend schema
-from rtmx.schema import register_schema
-
-custom_schema = CORE_SCHEMA.extend([
-    Column("custom_field", ColumnType.STRING, required=False),
-])
-register_schema(custom_schema)
+custom := schema.CoreSchema.Extend("custom", []schema.Column{
+    {Name: "custom_field", Type: schema.TypeString, Required: false},
+})
+schema.Register(custom)
 ```
 
 ## See Also

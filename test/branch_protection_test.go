@@ -28,38 +28,37 @@ func TestBranchProtection(t *testing.T) {
 	}
 	ci := string(ciContent)
 
-	// AC1: verify-requirements job exists in CI workflow.
-	t.Run("verify_job_exists", func(t *testing.T) {
-		if !strings.Contains(ci, "verify-requirements:") {
-			t.Fatal("CI workflow must contain a verify-requirements job")
+	// AC1: CI does not auto-commit RTM status on the protected branch.
+	t.Run("verify_job_absent", func(t *testing.T) {
+		if strings.Contains(ci, "verify-requirements:") {
+			t.Fatal("CI workflow must not contain a verify-requirements auto-commit job")
 		}
 	})
 
-	// AC2: verify-requirements job depends on test and lint (runs after both pass).
-	t.Run("verify_job_depends_on_test_and_lint", func(t *testing.T) {
-		if !strings.Contains(ci, "needs: [test, lint]") {
-			t.Error("verify-requirements job must have needs: [test, lint]")
+	// AC2: CI still gates merges with test and lint.
+	t.Run("test_and_lint_jobs_exist", func(t *testing.T) {
+		if !strings.Contains(ci, "name: Test") {
+			t.Error("CI workflow must keep the test job")
+		}
+		if !strings.Contains(ci, "name: Lint") {
+			t.Error("CI workflow must keep the lint job")
 		}
 	})
 
-	// AC3: verify-requirements job has a file guard that checks only
-	// database.csv was modified (prevents unexpected file changes).
-	t.Run("verify_job_has_file_guard", func(t *testing.T) {
-		// The file guard uses git diff --name-only to ensure only
-		// .rtmx/database.csv was modified by the verify step.
-		if !strings.Contains(ci, "git diff --name-only") {
-			t.Error("verify-requirements job must include a file guard using 'git diff --name-only'")
+	// AC3: CI does not push RTM database updates.
+	t.Run("ci_does_not_push_rtm_updates", func(t *testing.T) {
+		if strings.Contains(ci, "git add .rtmx/database.csv") {
+			t.Error("CI workflow must not stage RTM database updates")
 		}
-		if !strings.Contains(ci, ".rtmx/database.csv") {
-			t.Error("verify-requirements job file guard must check for .rtmx/database.csv")
+		if strings.Contains(ci, "ci: Auto-update RTM status") {
+			t.Error("CI workflow must not commit RTM status updates")
 		}
 	})
 
-	// AC4: verify-requirements job runs rtmx verify --update so only CI
-	// can transition requirement statuses on the protected branch.
-	t.Run("verify_job_runs_verify_update", func(t *testing.T) {
-		if !strings.Contains(ci, "rtmx verify --update") {
-			t.Error("verify-requirements job must run 'rtmx verify --update'")
+	// AC4: CI does not run rtmx verify --update.
+	t.Run("ci_does_not_run_verify_update", func(t *testing.T) {
+		if strings.Contains(ci, "rtmx verify --update") {
+			t.Error("CI workflow must not run 'rtmx verify --update'")
 		}
 	})
 
@@ -94,40 +93,10 @@ func TestBranchProtection(t *testing.T) {
 		}
 	})
 
-	// AC6: Only CI (push to main) runs verify-requirements -- PRs do not.
-	// This ensures agents/developers cannot trigger status changes from PRs.
-	t.Run("verify_only_on_main_push", func(t *testing.T) {
-		// Find the verify-requirements job block and confirm it has the
-		// conditional that restricts it to push events on main.
-		idx := strings.Index(ci, "verify-requirements:")
-		if idx < 0 {
-			t.Fatal("verify-requirements job not found")
-		}
-		jobBlock := ci[idx:]
-
-		if !strings.Contains(jobBlock, "github.event_name == 'push'") {
-			t.Error("verify-requirements must only run on push events")
-		}
-		if !strings.Contains(jobBlock, "refs/heads/main") {
-			t.Error("verify-requirements must only run on main branch")
-		}
-	})
-
-	// AC7: The file guard rejects unexpected file modifications -- not just
-	// any file, specifically only .rtmx/database.csv is allowed to change.
-	t.Run("file_guard_rejects_unexpected_changes", func(t *testing.T) {
-		idx := strings.Index(ci, "verify-requirements:")
-		if idx < 0 {
-			t.Fatal("verify-requirements job not found")
-		}
-		jobBlock := ci[idx:]
-
-		// The guard must have logic that fails if files other than database.csv changed.
-		if !strings.Contains(jobBlock, "Unexpected files modified") {
-			t.Error("file guard must report 'Unexpected files modified' when non-database files change")
-		}
-		if !strings.Contains(jobBlock, "Refusing to commit") {
-			t.Error("file guard must refuse to commit when unexpected files are modified")
+	// AC6: CI does not grant contents: write for RTM auto-commits.
+	t.Run("ci_permissions_stay_read_only", func(t *testing.T) {
+		if strings.Contains(ci, "contents: write") {
+			t.Error("CI workflow must not grant contents: write for RTM auto-commits")
 		}
 	})
 }
