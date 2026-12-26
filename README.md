@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/rtmx-ai/rtmx/actions/workflows/ci.yml/badge.svg)](https://github.com/rtmx-ai/rtmx/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/rtmx-ai/rtmx)](https://github.com/rtmx-ai/rtmx/releases/latest)
-[![Coverage Status](https://coveralls.io/repos/github/rtmx-ai/rtmx/badge.svg?branch=main)](https://coveralls.io/github/rtmx-ai/rtmx?branch=main)
+[![Coverage Status](https://codecov.io/gh/rtmx-ai/rtmx/branch/main/graph/badge.svg)](https://codecov.io/gh/rtmx-ai/rtmx)
 [![Go Report Card](https://goreportcard.com/badge/github.com/rtmx-ai/rtmx)](https://goreportcard.com/report/github.com/rtmx-ai/rtmx)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
@@ -273,5 +273,6 @@ See [docs/MIGRATION.md](docs/MIGRATION.md) for full migration steps.
 
 - Discussions: [github.com/rtmx-ai/rtmx/discussions](https://github.com/rtmx-ai/rtmx/discussions)
 - Documentation: [rtmx.ai](https://rtmx.ai)
+- Go API: [docs/api/README.md](docs/api/README.md)
 - Issues: [github.com/rtmx-ai/rtmx/issues](https://github.com/rtmx-ai/rtmx/issues)
 - Email: dev@rtmx.ai

@@ -152,18 +152,12 @@ func TestMandatoryGPGSigning(t *testing.T) {
 	}
 }
 
-// TestCIPipelineSafety proves that the CI auto-commit in verify-requirements
-// does not validate which files were modified, allowing a compromised verify
-// command to inject arbitrary changes into main.
+// TestCIPipelineSafety validates that CI cannot self-modify the tree.
 // REQ-SEC-010: CI pipeline shall prevent self-modification attacks.
 //
-// ATTACK: A malicious PR modifies the rtmx source code such that `rtmx verify
-// --update` writes not only to database.csv but also to a Go source file.
-// The auto-commit step commits ALL staged changes to main without checking
-// that only database.csv was modified.
-//
-// WHEN FIXED: The commit step should verify that only .rtmx/database.csv
-// was modified before committing.
+// The old verify-requirements job auto-committed after `rtmx verify --update`
+// without checking which files changed. Main requires signed commits, so
+// that job is gone. CI stays read-only and does not push.
 func TestCIPipelineSafety(t *testing.T) {
 	rtmx.Req(t, "REQ-SEC-010")
 
@@ -179,28 +173,19 @@ func TestCIPipelineSafety(t *testing.T) {
 	}
 	ci := string(content)
 
-	// Find the auto-commit section
-	commitIdx := strings.Index(ci, "ci: Auto-update RTM status")
-	if commitIdx < 0 {
-		t.Fatal("Auto-commit step not found in CI workflow")
+	if strings.Contains(ci, "verify-requirements:") {
+		t.Fatal("CI workflow must not auto-commit from verify-requirements")
 	}
-
-	// Look at the commit block
-	commitBlock := ci[commitIdx-300 : commitIdx+200]
-
-	// ATTACK SUCCEEDS: git add targets only database.csv, but there's no check
-	// that rtmx verify --update didn't modify OTHER files
-	if !strings.Contains(commitBlock, "git add .rtmx/database.csv") {
-		t.Fatal("Expected targeted git add")
+	if strings.Contains(ci, "ci: Auto-update RTM status") {
+		t.Fatal("CI workflow must not push RTM status commits")
 	}
-
-	// Verify there's no safety check (e.g., "git diff --name-only" validation)
-	if strings.Contains(commitBlock, "git diff --name-only") {
-		t.Fatal("File modification check found -- vulnerability may be fixed")
+	if strings.Contains(ci, "rtmx verify --update") {
+		t.Fatal("CI workflow must not run rtmx verify --update")
 	}
-	if strings.Contains(commitBlock, "only .rtmx/database.csv") {
-		t.Fatal("Restrictive commit check found -- vulnerability may be fixed")
+	if strings.Contains(ci, "git add .rtmx/database.csv") {
+		t.Fatal("CI workflow must not stage RTM database updates")
 	}
-
-	t.Log("ATTACK CONFIRMED: auto-commit does not verify which files were modified by verify")
+	if strings.Contains(ci, "contents: write") {
+		t.Fatal("CI workflow must stay contents: read")
+	}
 }

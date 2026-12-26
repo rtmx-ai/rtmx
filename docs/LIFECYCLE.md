@@ -247,12 +247,25 @@ rtmx backlog [--phase N] [--view {all|critical|quick-wins|blockers}] [--limit N]
 
 #### Updating Requirements
 
-```python
-from rtmx import RTMDatabase, Status
+Update requirements through the CLI or the Go database API.
 
-db = RTMDatabase.load("docs/rtm_database.csv")
-db.update("REQ-SW-001", status=Status.COMPLETE)
-db.save()
+```bash
+rtmx verify --update
+```
+
+```go
+db, err := database.Load("docs/rtm_database.csv")
+if err != nil {
+    return err
+}
+if err := db.Update("REQ-SW-001", map[string]interface{}{
+    "status": "COMPLETE",
+}); err != nil {
+    return err
+}
+if err := db.Save("docs/rtm_database.csv"); err != nil {
+    return err
+}
 ```
 
 #### Removing Requirements
@@ -302,7 +315,7 @@ Ensures: If A blocks B, then B depends on A.
 
 #### `rtmx from-tests`
 
-Discover requirements from pytest markers.
+Scan test files for requirement markers across supported languages.
 
 ```bash
 rtmx from-tests [PATH] [--all] [--missing] [--update]
@@ -314,7 +327,14 @@ rtmx from-tests [PATH] [--all] [--missing] [--update]
 | `--missing` | Show markers not in RTM |
 | `--update` | Update RTM with test info |
 
-#### Pytest Markers
+Pytest is one supported user test language. Other languages use their
+own markers, for example:
+
+```go
+func TestFeature(t *testing.T) {
+    rtmx.Req(t, "REQ-SW-001")
+}
+```
 
 ```python
 @pytest.mark.req("REQ-SW-001")
@@ -625,8 +645,8 @@ rtmx diff BASELINE [CURRENT]             Compare RTM versions (for PRs)
 ### Integration Commands
 
 ```
-rtmx from-tests [--update]               Sync from pytest markers
-rtmx from-pytest [--output results.json] Generate RTMX results from pytest
+rtmx from-tests [--update]               Scan multi-language test markers
+rtmx from-pytest [--output results.json] Pytest helper: generate RTMX results
 rtmx bootstrap [--from-tests] [--merge]  Generate from artifacts
 rtmx install [--all] [--dry-run]         Install agent prompts
 rtmx sync {github|jira} [--import]       Sync with external services

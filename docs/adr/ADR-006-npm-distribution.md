@@ -2,11 +2,13 @@
 
 ## Status
 
-Rejected
+Historical
+
+This Python-era npm trade study is not current product design. Current RTMX distribution is the Go binary.
 
 ## Context
 
-RTMX is currently distributed exclusively via PyPI as a Python package (`pip install rtmx`). This trade study evaluates whether to pursue npm package distribution to serve JavaScript/TypeScript ecosystems, enabling:
+At the time of this study, RTMX was distributed via PyPI as a Python package (`pip install rtmx`). Current distribution is the Go binary. This trade study evaluates whether to pursue npm package distribution to serve JavaScript/TypeScript ecosystems, enabling:
 
 - Direct installation via `npm install rtmx`
 - Integration with Node.js-based toolchains (Webpack, Vite, ESBuild)
@@ -15,7 +17,7 @@ RTMX is currently distributed exclusively via PyPI as a Python package (`pip ins
 
 ### RTMX Dependencies and Complexity
 
-The current RTMX implementation has significant Python ecosystem dependencies:
+The Python-era RTMX implementation had significant Python ecosystem dependencies:
 - **pandas** (>=2.0): Data manipulation and CSV processing
 - **pydantic** (>=2.0): Data validation and type coercion
 - **click** (>=8.0): CLI framework with rich argument parsing
@@ -309,7 +311,7 @@ import { parse } from 'csv-parse/sync';
 
 - **No maintenance burden**: Single Python codebase remains the source of truth
 - **Focus on core value**: Development effort stays on feature development, not ports
-- **Clear distribution story**: `pip install rtmx` is simple and well-understood
+- **Clear distribution story**: at the time of this study, `pip install rtmx` was the Python package path; current distribution is the Go binary
 - **Preserved architecture**: No compromises to accommodate JavaScript limitations
 
 ### Negative
